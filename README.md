@@ -66,6 +66,12 @@ I connected the Diamond D220R to the SDRplay and plugged both receivers into the
 
 *There’s so much more movement on the map now. Here the RSP1B has picked up 15,610 ADS-B messages and the app lists 30 aircraft. The turquoise lines connect the positions I’ve received from each plane.*
 
+### Two receivers on one USB port
+
+Both receivers worked well together on a single USB 2.0 hub powered entirely by my MacBook Air. I left the external drive connected directly to the Mac.
+
+In a separate 20-second test, Planes Near Home recorded **207 new positions from 13 aircraft** via the SDRplay RSP1B. We queried the iCOM IC-R8600 every five seconds. All five readings showed **121.202 MHz in AM**. Neither receiver disconnected during the test. We also confirmed that SDR-Receiver’s audio output was active.
+
 ### Identifying the Diamond D220R
 
 The antenna I use with the iCOM has no make or model number on it. The one on the right in the photograph below is the Diamond D220R. It works perfectly with my SDRplay.
