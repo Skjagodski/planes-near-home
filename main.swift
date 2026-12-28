@@ -218,8 +218,36 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         timer = Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] _ in self?.tick() }
     }
     func setupMenu() {
-        let menu = NSMenu(), appItem = NSMenuItem(), submenu = NSMenu(); submenu.addItem(withTitle:"Quit Planes Near Home",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q"); appItem.submenu = submenu; menu.addItem(appItem); NSApp.mainMenu = menu
+        let menu = NSMenu()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit Planes Near Home",
+                        action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let appItem = NSMenuItem()
+        appItem.submenu = appMenu
+        menu.addItem(appItem)
+
+        let help = NSMenu(title: "Help")
+        let guide = help.addItem(withTitle: "Planes Near Home User Guide (PDF)…",
+                                 action: #selector(openUserGuide), keyEquivalent: "?")
+        guide.target = self
+        let helpItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
+        helpItem.submenu = help
+        menu.addItem(helpItem)
+        NSApp.mainMenu = menu
+        NSApp.helpMenu = help
     }
+
+    @objc private func openUserGuide() {
+        guard let url = Bundle.main.url(forResource: "UserGuide", withExtension: "pdf"),
+              NSWorkspace.shared.open(url) else {
+            let alert = NSAlert()
+            alert.messageText = "Could not open the user guide."
+            alert.informativeText = "Check your default PDF viewer or reinstall Planes Near Home."
+            alert.runModal()
+            return
+        }
+    }
+
     @objc func changeHome() {
         guard let next = chooseLocation(),
               next.latitude != home.latitude || next.longitude != home.longitude else { return }
@@ -439,7 +467,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.21 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.21.1 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false

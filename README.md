@@ -2,7 +2,7 @@
 
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
-**[Download Planes Near Home 1.21 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.21/Planes-Near-Home-1.21.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.21.1 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.21.1/Planes-Near-Home-1.21.1.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 3 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.21.pdf)** · Set up the SDRplay and Icom, follow flights and troubleshoot reception.
 
@@ -13,6 +13,8 @@ See which aircraft are passing nearby on a Mac. Select a plane to see its direct
 [Read how I use Planes Near Home with my SDRplay RSP1B and Icom IC-R8600 on the Kostverlorenvaart blog](https://kostverlorenvaart.blogspot.com/2026/12/planes-near-home.html).
 
 ## Getting started
+
+In version 1.21.1, choose **Help → Planes Near Home User Guide (PDF)…** to open the illustrated 1.21 guide in your default PDF viewer. The guide is included in the app and works offline.
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
