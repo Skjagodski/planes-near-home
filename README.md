@@ -4,7 +4,9 @@ See which aircraft are passing nearby on a Mac. Select a plane to see its direct
 
 **[Download Planes Near Home 1.21.3 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.21.3/Planes-Near-Home-1.21.3.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
-**[Download the English user guide (PDF, 3 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.21.pdf)** · Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
+**[Download the English user guide (PDF, 3 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.21.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 3 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.21.pdf)**
+
+Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 <a href="screenshots/map.png"><img src="screenshots/map.png" width="1000" alt="DAL46 selected in yellow on a map of Schiphol, with flight details and nearby aircraft on the right"></a>
 
