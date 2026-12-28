@@ -1,0 +1,223 @@
+import AppKit
+import SQLite3
+import MapKit
+
+struct Passage {
+    let hex: String, call: String
+    let meters: Int
+    let time: Date
+}
+
+final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, MKMapViewDelegate {
+    private let map = MKMapView()
+    private let caption = NSTextField(labelWithString: "Select a pass to view its track.")
+    private var db: OpaquePointer?
+    private let table = NSTableView()
+    private var rows: [Passage] = []
+    private var window: NSWindow?
+    private var lastRefresh = Date.distantPast
+    private var failure: String?
+    override init() {
+        super.init()
+        do {
+            let folder = support
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard sqlite3_open(folder.appendingPathComponent("Passages.sqlite").path, &db) == SQLITE_OK else { throw NSError(domain:"Passages", code:1) }
+            try run("CREATE TABLE IF NOT EXISTS passages (hex TEXT, call TEXT, meters INTEGER, nearest REAL, last REAL, PRIMARY KEY(hex,nearest))")
+            try run("CREATE INDEX IF NOT EXISTS recent ON passages(hex,last)")
+            try run("PRAGMA foreign_keys=ON")
+            try run("CREATE TABLE IF NOT EXISTS track_points (hex TEXT, nearest REAL, stamp REAL, lat REAL, lon REAL, PRIMARY KEY(hex,nearest,stamp,lat,lon), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE)")
+        } catch { failure = "Save failed: " + error.localizedDescription }
+    }
+    private func run(_ sql: String) throws {
+        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
+            throw NSError(domain:"Passages",code:2,userInfo:[NSLocalizedDescriptionKey:String(cString:sqlite3_errmsg(db))])
+        }
+    }
+    func record(_ f: Flight, at date: Date) {
+        guard failure == nil else { return }
+        let hex = f.hex.uppercased()
+        guard hex.count == 6, hex.allSatisfy({ $0.isHexDigit }) else { return }
+        let call = f.call.replacingOccurrences(of:"'",with:"''")
+        let t = date.timeIntervalSince1970, meters = f.km * 1000
+        let recent = "hex='\(hex)' AND last >= \(t-599.999) AND last <= \(t)"
+        do {
+            try run("BEGIN IMMEDIATE")
+            try run("INSERT INTO passages SELECT '\(hex)','\(call)',\(meters),\(t),\(t) WHERE NOT EXISTS (SELECT 1 FROM passages WHERE \(recent))")
+            try run("UPDATE passages SET nearest=CASE WHEN meters>\(meters) THEN \(t) ELSE nearest END, meters=min(meters,\(meters)), last=\(t), call=CASE WHEN '\(call)'='\(hex)' THEN call ELSE '\(call)' END WHERE \(recent)")
+            try run("INSERT OR IGNORE INTO track_points SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude) FROM passages WHERE \(recent)")
+            try run("COMMIT")
+            if window?.isVisible == true, Date().timeIntervalSince(lastRefresh) >= 1 { reload() }
+        } catch { try? run("ROLLBACK"); failure = error.localizedDescription }
+    }
+    private func reload() {
+        lastRefresh = Date()
+        var statement: OpaquePointer?
+        rows.removeAll()
+        if db != nil, sqlite3_prepare_v2(db,"SELECT hex,call,round(meters),nearest FROM passages ORDER BY meters,nearest DESC",-1,&statement,nil) == SQLITE_OK {
+            while sqlite3_step(statement) == SQLITE_ROW {
+                rows.append(Passage(hex:String(cString:sqlite3_column_text(statement,0)),call:String(cString:sqlite3_column_text(statement,1)),meters:Int(sqlite3_column_int(statement,2)),time:Date(timeIntervalSince1970:sqlite3_column_double(statement,3))))
+            }
+        }
+        sqlite3_finalize(statement)
+        table.reloadData()
+    }
+    @objc func show() {
+        if window == nil {
+            let w = NSWindow(contentRect:NSRect(x:0,y:0,width:720,height:700),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+            w.isReleasedWhenClosed = false
+            for (name,width) in [("Flight",100),("ICAO",90),("Distance",100),("Date and time",230)] {
+                let col = NSTableColumn(identifier:.init(name)); col.title = name; col.width = CGFloat(width); table.addTableColumn(col)
+            }
+            table.delegate = self; table.dataSource = self
+            table.target = self; table.action = #selector(showTrack); table.doubleAction = #selector(lookup)
+            let scroll = NSScrollView(); scroll.hasVerticalScroller = true; scroll.documentView = table
+            map.delegate = self
+            map.appearance = NSAppearance(named: .darkAqua)
+            let stack = NSStackView(views:[scroll,caption,map])
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 8
+            w.contentView = stack
+            scroll.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
+            scroll.heightAnchor.constraint(equalTo:stack.heightAnchor,multiplier:0.32).isActive = true
+            map.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
+            map.heightAnchor.constraint(greaterThanOrEqualToConstant:200).isActive = true
+            map.setRegion(MKCoordinateRegion(center:home,latitudinalMeters:20000,longitudinalMeters:20000),animated:false)
+            w.minSize = NSSize(width:590,height:460)
+            w.center(); window = w
+        }
+        reload()
+        window?.title = failure ?? (rows.isEmpty ? "Passages · waiting for antenna data" : "Passages · closest first · double-click for flight info")
+        window?.makeKeyAndOrderFront(nil)
+    }
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+    func tableView(_ tableView: NSTableView, objectValueFor column: NSTableColumn?, row: Int) -> Any? {
+        let p = rows[row]
+        switch column?.identifier.rawValue {
+        case "Flight": return p.call
+        case "ICAO": return p.hex
+        case "Distance": return "\(p.meters) m"
+        default: return DateFormatter.localizedString(from:p.time,dateStyle:.medium,timeStyle:.medium)
+        }
+    }
+    @objc private func showTrack() {
+        guard rows.indices.contains(table.clickedRow) else { return }
+        let p = rows[table.clickedRow]
+        map.removeAnnotations(map.annotations)
+        map.removeOverlays(map.overlays)
+        var stmt: OpaquePointer?
+        let sql = "SELECT stamp,lat,lon,stamp=nearest FROM track_points WHERE hex=? AND nearest=? ORDER BY stamp"
+        guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        // Keep the database timestamp as a double across the Date conversion.
+        sqlite3_bind_text(stmt,1,(p.hex as NSString).utf8String,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self))
+        sqlite3_bind_double(stmt,2,p.time.timeIntervalSince1970)
+        var coords = [CLLocationCoordinate2D]()
+        var nearest: CLLocationCoordinate2D?
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let coord = CLLocationCoordinate2D(latitude:sqlite3_column_double(stmt,1),longitude:sqlite3_column_double(stmt,2))
+            coords.append(coord)
+            if sqlite3_column_int(stmt,3) == 1 { nearest = coord }
+        }
+        let house = MKPointAnnotation(); house.coordinate = home; house.title = "Home"; map.addAnnotation(house)
+        var bounds = MKMapRect(origin:MKMapPoint(home),size:MKMapSize(width:1,height:1)).insetBy(dx:-3500,dy:-3500)
+        for coord in coords { bounds = bounds.union(MKMapRect(origin:MKMapPoint(coord),size:MKMapSize(width:1,height:1))) }
+        if coords.count > 1 { map.addOverlay(MKPolyline(coordinates:coords,count:coords.count)) }
+        if let nearest {
+            let dot = MKPointAnnotation(); dot.coordinate = nearest; dot.title = "Closest observed"; map.addAnnotation(dot)
+        }
+        let time = DateFormatter.localizedString(from:p.time,dateStyle:.medium,timeStyle:.medium)
+        caption.stringValue = "\(p.call) · \(p.meters) m · \(time)" + (coords.isEmpty ? " · No saved track" : nearest == nil ? " · Closest point unavailable" : "")
+        map.setVisibleMapRect(bounds,edgePadding:NSEdgeInsets(top:45,left:45,bottom:45,right:45),animated:false)
+    }
+    func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+        let renderer = MKPolylineRenderer(overlay:overlay)
+        renderer.strokeColor = .systemTeal; renderer.lineWidth = 3
+        return renderer
+    }
+    func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+        if annotation.title == "Closest observed" {
+            let dot = MKAnnotationView(annotation:annotation,reuseIdentifier:nil)
+            dot.frame.size = NSSize(width:14,height:14); dot.wantsLayer = true
+            dot.layer?.cornerRadius = 7; dot.layer?.backgroundColor = NSColor.systemPink.cgColor
+            dot.layer?.borderWidth = 2; dot.layer?.borderColor = NSColor.white.cgColor
+            dot.zPriority = .max; dot.displayPriority = .required; return dot
+        }
+        let marker = MKMarkerAnnotationView(annotation:annotation,reuseIdentifier:nil)
+        marker.markerTintColor = .systemOrange
+        marker.glyphImage = NSImage(systemSymbolName:"house.fill",accessibilityDescription:"Home")
+        return marker
+    }
+    @objc private func lookup() {
+        guard rows.indices.contains(table.clickedRow) else { return }
+        let p = rows[table.clickedRow]; flightInfo(hex:p.hex,call:p.call)
+    }
+}
+
+func flightInfo(hex:String,call:String) {
+    var url = URLComponents(string:"https://api.adsbdb.com/v0/aircraft")!
+    url.path += "/" + hex
+    if call.uppercased() != hex.uppercased() { url.queryItems = [URLQueryItem(name:"callsign",value:call)] }
+    guard let address = url.url else { return }
+    URLSession.shared.dataTask(with:address) { data, _, error in
+        var lines = [String]()
+        let json = data.flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] }
+        let response = json?["response"] as? [String:Any]
+        if let ac = response?["aircraft"] as? [String:Any] {
+            lines += ["manufacturer","type","registration","registered_owner"].compactMap { ac[$0] as? String }
+        }
+        if let route = response?["flightroute"] as? [String:Any] {
+            if let number = route["callsign_iata"] as? String { lines.append(number) }
+            let airports = ["origin","destination"].compactMap { key -> String? in
+                guard let airport = route[key] as? [String:Any] else { return nil }
+                return [airport["municipality"] as? String,airport["iata_code"] as? String].compactMap{$0}.joined(separator:" · ")
+            }
+            if airports.count == 2 { lines.append(airports.joined(separator:" → ")) }
+        }
+        let message = lines.isEmpty ? (error?.localizedDescription ?? "No aircraft details found on adsbdb.") : lines.joined(separator:"\n")
+        let aircraft = response?["aircraft"] as? [String:Any]
+        let photoURL = (aircraft?["url_photo"] as? String).flatMap(URL.init(string:))
+        func present(_ photo: Data?, credit: String? = nil, page: URL? = nil) {
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                alert.messageText = "\(call) · \(hex)"
+                alert.informativeText = message + "\n\nSource: adsbdb · scheduled route only. Live status may vary."
+                if let photo, let image = NSImage(data: photo), image.isValid {
+                    let view = NSImageView(frame:NSRect(x:0,y:0,width:350,height:210))
+                    view.image = image
+                    view.imageScaling = .scaleProportionallyUpOrDown
+                    view.setAccessibilityLabel("Aircraft photo " + (aircraft?["registration"] as? String ?? hex))
+                    alert.accessoryView = view
+                    alert.informativeText += "\nPhoto: " + (credit ?? photoURL?.host ?? "adsbdb")
+                } else if aircraft != nil {
+                    alert.informativeText += "\nNo aircraft photo available."
+                }
+                alert.addButton(withTitle:"OK")
+                if page != nil { alert.addButton(withTitle:"Open photo page") }
+                if alert.runModal() == .alertSecondButtonReturn, let page { NSWorkspace.shared.open(page) }
+            }
+        }
+        func alternativePhoto() {
+            guard hex.count == 6, hex.allSatisfy({ $0.isHexDigit }),
+                  let api = URL(string:"https://api.planespotters.net/pub/photos/hex/" + hex) else { present(nil); return }
+            URLSession.shared.dataTask(with:URLRequest(url:api,timeoutInterval:8)) { data, _, _ in
+                let result = data.flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] }
+                guard let entry = (result?["photos"] as? [[String:Any]])?.first,
+                      let thumb = entry["thumbnail_large"] as? [String:Any],
+                      let path = thumb["src"] as? String, let url = URL(string:path), url.scheme == "https",
+                      let name = entry["photographer"] as? String,
+                      let link = entry["link"] as? String, let page = URL(string:link), page.scheme == "https" else { present(nil); return }
+                URLSession.shared.dataTask(with:URLRequest(url:url,timeoutInterval:8)) { bytes, _, _ in
+                    present(bytes, credit:name + " · Planespotters.net", page:page)
+                }.resume()
+            }.resume()
+        }
+        guard let photoURL, photoURL.scheme == "https" else { alternativePhoto(); return }
+        let request = URLRequest(url:photoURL,timeoutInterval:6)
+        URLSession.shared.dataTask(with:request) { data, response, _ in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+            if ok, let data, NSBitmapImageRep(data:data) != nil { present(data) } else { alternativePhoto() }
+        }.resume()
+    }.resume()
+}
