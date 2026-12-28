@@ -7,16 +7,27 @@ struct Passage {
     let meters: Int
     let time: Date
     var rotorCategory = false
+    var registration: String { Rotorcraft.isHLP(hex) ? "PH-HLP" : "" }
+    static func normalize(_ text: String) -> String {
+        text.uppercased().filter { !$0.isWhitespace && !"-‐‑–—".contains($0) }
+    }
+    func matches(_ normalized: String) -> Bool {
+        guard !normalized.isEmpty else { return true }
+        return [call, hex, registration, Rotorcraft.lifeliner(call) ?? "",
+                helicopter ? "helicopter" : ""].contains { Self.normalize($0).contains(normalized) }
+    }
     var helicopter: Bool {
         rotorCategory || Rotorcraft.isHLP(hex) || Rotorcraft.lifeliner(call) != nil
     }
 }
 
-final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, MKMapViewDelegate {
+final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, MKMapViewDelegate {
     private let map = MKMapView()
     private let caption = NSTextField(labelWithString: "Select a pass to view its track.")
     private var db: OpaquePointer?
     private let table = NSTableView()
+    private let search = NSSearchField()
+    private var allRows: [Passage] = []
     private var rows: [Passage] = []
     private var window: NSWindow?
     private var lastRefresh = Date.distantPast
@@ -61,20 +72,40 @@ final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, M
     private func reload() {
         lastRefresh = Date()
         var statement: OpaquePointer?
-        rows.removeAll()
+        allRows.removeAll(keepingCapacity:true)
         if db != nil, sqlite3_prepare_v2(db,"SELECT hex,call,round(meters),nearest,EXISTS(SELECT 1 FROM helicopter_passes h WHERE h.hex=p.hex AND h.nearest=p.nearest) FROM passages p ORDER BY meters,nearest DESC",-1,&statement,nil) == SQLITE_OK {
             while sqlite3_step(statement) == SQLITE_ROW {
-                rows.append(Passage(hex:String(cString:sqlite3_column_text(statement,0)),call:String(cString:sqlite3_column_text(statement,1)),meters:Int(sqlite3_column_int(statement,2)),time:Date(timeIntervalSince1970:sqlite3_column_double(statement,3)),rotorCategory:sqlite3_column_int(statement,4) != 0))
+                allRows.append(Passage(hex:String(cString:sqlite3_column_text(statement,0)),call:String(cString:sqlite3_column_text(statement,1)),meters:Int(sqlite3_column_int(statement,2)),time:Date(timeIntervalSince1970:sqlite3_column_double(statement,3)),rotorCategory:sqlite3_column_int(statement,4) != 0))
             }
         }
         sqlite3_finalize(statement)
+        applySearch()
+    }
+    func controlTextDidChange(_ notification: Notification) {
+        applySearch()
+        if !rows.isEmpty { table.scrollRowToVisible(0) }
+    }
+    private func applySearch() {
+        let old = rows.indices.contains(table.selectedRow) ? rows[table.selectedRow] : nil
+        let query = Passage.normalize(search.stringValue)
+        rows = query.isEmpty ? allRows : allRows.filter { $0.matches(query) }
         table.reloadData()
+        if let old, let i = rows.firstIndex(where: { $0.hex == old.hex && $0.time == old.time }) {
+            table.selectRowIndexes(IndexSet(integer:i), byExtendingSelection:false)
+        } else {
+            table.deselectAll(nil)
+            map.removeAnnotations(map.annotations)
+            map.removeOverlays(map.overlays)
+            caption.stringValue = rows.isEmpty && !query.isEmpty ? "No matching passages." : "Select a pass to view its track."
+        }
+        let status = allRows.isEmpty ? "waiting for antenna data" : "\(rows.count) of \(allRows.count) · closest first · double-click for flight info"
+        window?.title = failure ?? "Passages · " + status
     }
     @objc func show() {
         if window == nil {
             let w = NSWindow(contentRect:NSRect(x:0,y:0,width:720,height:700),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
             w.isReleasedWhenClosed = false
-            for (name,width) in [("Flight",100),("ICAO",90),("Distance",100),("Date and time",230)] {
+            for (name,width) in [("Flight",115),("Registration",95),("ICAO",90),("Distance",100),("Date and time",210)] {
                 let col = NSTableColumn(identifier:.init(name)); col.title = name; col.width = CGFloat(width); table.addTableColumn(col)
             }
             table.delegate = self; table.dataSource = self
@@ -82,11 +113,15 @@ final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, M
             let scroll = NSScrollView(); scroll.hasVerticalScroller = true; scroll.documentView = table
             map.delegate = self
             map.appearance = NSAppearance(named: .darkAqua)
-            let stack = NSStackView(views:[scroll,caption,map])
+            search.placeholderString = "Search by flight, ICAO, known registration or helicopter"
+            search.setAccessibilityLabel("Search passages")
+            search.delegate = self
+            let stack = NSStackView(views:[search,scroll,caption,map])
             stack.orientation = .vertical
             stack.alignment = .leading
             stack.spacing = 8
             w.contentView = stack
+            search.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
             scroll.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
             scroll.heightAnchor.constraint(equalTo:stack.heightAnchor,multiplier:0.32).isActive = true
             map.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
@@ -96,14 +131,15 @@ final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, M
             w.center(); window = w
         }
         reload()
-        window?.title = failure ?? (rows.isEmpty ? "Passages · waiting for antenna data" : "Passages · closest first · double-click for flight info")
         window?.makeKeyAndOrderFront(nil)
+        window?.makeFirstResponder(search)
     }
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
     func tableView(_ tableView: NSTableView, objectValueFor column: NSTableColumn?, row: Int) -> Any? {
         let p = rows[row]
         switch column?.identifier.rawValue {
-        case "Flight": return p.call
+        case "Flight": return (p.helicopter ? "🚁 " : "") + p.call
+        case "Registration": return p.registration
         case "ICAO": return p.hex
         case "Distance": return "\(p.meters) m"
         default: return DateFormatter.localizedString(from:p.time,dateStyle:.medium,timeStyle:.medium)
@@ -177,7 +213,7 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
     let hlp = Rotorcraft.isHLP(hex, flight?.registration ?? "")
     let service = Rotorcraft.lifeliner(call)
     let helicopter = hlp || service != nil || flight?.isHelicopter == true || passage?.helicopter == true
-    let agent = "PlanesNearHome/1.22 (+https://github.com/Skjagodski/planes-near-home)"
+    let agent = "PlanesNearHome/1.22.1 (+https://github.com/Skjagodski/planes-near-home)"
     func requestFor(_ url: URL) -> URLRequest {
         var request = URLRequest(url:url,timeoutInterval:8)
         request.setValue(agent,forHTTPHeaderField:"User-Agent")

@@ -543,7 +543,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.22 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.22.1 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
@@ -716,6 +716,13 @@ if CommandLine.arguments.contains("--self-test") {
     precondition(testFlights.filter(\.isHelicopter).count == 3)
     precondition(testFlights.first { $0.hex == "486a30" }?.displayRegistration == "PH-HLP")
     precondition(Rotorcraft.lifeliner("lifeln1 ") == "Lifeliner 1" && Rotorcraft.lifeliner("LIFELN10") == nil)
+    let saved = Passage(hex:"486A30", call:"LIFELN1", meters:4186, time:Date())
+    for term in ["PH-HLP","phhlp","PH HLP","486a30","lifeln1","Lifeliner 1","heli",""] {
+        precondition(saved.helicopter && saved.matches(Passage.normalize(term)))
+    }
+    let other = Passage(hex:"ABC123", call:"LIFELN1", meters:100, time:Date())
+    precondition(!other.matches(Passage.normalize("PH-HLP")) && !saved.matches("KLM"))
+    print("PASS: passage search and helicopter registration")
     // Decode an identification message followed by two airborne position frames.
     for category: UInt8 in [0x27, 0x23, 0x1f] {
         let decoder = ADSBDecoder()

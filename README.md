@@ -2,7 +2,7 @@
 
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
-**[Download Planes Near Home 1.22 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.22/Planes-Near-Home-1.22.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.22.1 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.22.1/Planes-Near-Home-1.22.1.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 3 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.21.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 3 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.21.pdf)**
 
@@ -29,7 +29,7 @@ Internet mode requests a 35 nautical mile area from [adsb.lol](https://www.adsb.
 
 *Choose a reference point for all distances. These example coordinates place the orange house at Schiphol Airport.*
 
-## Helicopters in 1.22
+## Helicopters in 1.22.1
 
 <img src="screenshots/aircraft-symbols.png" width="240" alt="Selected helicopter in yellow, helicopter in cyan and a fixed-wing aircraft">
 
@@ -105,6 +105,8 @@ Choose **My antenna**. The app remembers your source, looks for the newest compa
 ## Reviewing tracks from either antenna source
 
 **Passages** lists saved antenna observations. Click once to see a track or twice for flight information. A gap of ten minutes starts a new pass.
+
+Type a callsign or ICAO address in the search field. For PH-HLP, try `PH-HLP`, `PHHLP` or `486A30` even for older passes. Search for `helicopter` to see all recognised helicopters. Registrations are shown only when known. Clear the field to see all passes again.
 
 <a href="screenshots/passage.png"><img src="screenshots/passage.png" width="720" alt="Saved track of VLG54VK in turquoise, with a pink dot east of the orange home marker"></a>
 
