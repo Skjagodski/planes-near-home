@@ -6,6 +6,10 @@ struct Passage {
     let hex: String, call: String
     let meters: Int
     let time: Date
+    var rotorCategory = false
+    var helicopter: Bool {
+        rotorCategory || Rotorcraft.isHLP(hex) || Rotorcraft.lifeliner(call) != nil
+    }
 }
 
 final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, MKMapViewDelegate {
@@ -26,6 +30,7 @@ final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, M
             try run("CREATE TABLE IF NOT EXISTS passages (hex TEXT, call TEXT, meters INTEGER, nearest REAL, last REAL, PRIMARY KEY(hex,nearest))")
             try run("CREATE INDEX IF NOT EXISTS recent ON passages(hex,last)")
             try run("PRAGMA foreign_keys=ON")
+            try run("CREATE TABLE IF NOT EXISTS helicopter_passes (hex TEXT, nearest REAL, PRIMARY KEY(hex,nearest), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE ON DELETE CASCADE)")
             try run("CREATE TABLE IF NOT EXISTS track_points (hex TEXT, nearest REAL, stamp REAL, lat REAL, lon REAL, PRIMARY KEY(hex,nearest,stamp,lat,lon), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE)")
         } catch { failure = "Save failed: " + error.localizedDescription }
     }
@@ -46,6 +51,9 @@ final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, M
             try run("INSERT INTO passages SELECT '\(hex)','\(call)',\(meters),\(t),\(t) WHERE NOT EXISTS (SELECT 1 FROM passages WHERE \(recent))")
             try run("UPDATE passages SET nearest=CASE WHEN meters>\(meters) THEN \(t) ELSE nearest END, meters=min(meters,\(meters)), last=\(t), call=CASE WHEN '\(call)'='\(hex)' THEN call ELSE '\(call)' END WHERE \(recent)")
             try run("INSERT OR IGNORE INTO track_points SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude) FROM passages WHERE \(recent)")
+            if f.isHelicopter {
+                try run("INSERT OR IGNORE INTO helicopter_passes SELECT hex,nearest FROM passages WHERE \(recent)")
+            }
             try run("COMMIT")
             if window?.isVisible == true, Date().timeIntervalSince(lastRefresh) >= 1 { reload() }
         } catch { try? run("ROLLBACK"); failure = error.localizedDescription }
@@ -54,9 +62,9 @@ final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, M
         lastRefresh = Date()
         var statement: OpaquePointer?
         rows.removeAll()
-        if db != nil, sqlite3_prepare_v2(db,"SELECT hex,call,round(meters),nearest FROM passages ORDER BY meters,nearest DESC",-1,&statement,nil) == SQLITE_OK {
+        if db != nil, sqlite3_prepare_v2(db,"SELECT hex,call,round(meters),nearest,EXISTS(SELECT 1 FROM helicopter_passes h WHERE h.hex=p.hex AND h.nearest=p.nearest) FROM passages p ORDER BY meters,nearest DESC",-1,&statement,nil) == SQLITE_OK {
             while sqlite3_step(statement) == SQLITE_ROW {
-                rows.append(Passage(hex:String(cString:sqlite3_column_text(statement,0)),call:String(cString:sqlite3_column_text(statement,1)),meters:Int(sqlite3_column_int(statement,2)),time:Date(timeIntervalSince1970:sqlite3_column_double(statement,3))))
+                rows.append(Passage(hex:String(cString:sqlite3_column_text(statement,0)),call:String(cString:sqlite3_column_text(statement,1)),meters:Int(sqlite3_column_int(statement,2)),time:Date(timeIntervalSince1970:sqlite3_column_double(statement,3)),rotorCategory:sqlite3_column_int(statement,4) != 0))
             }
         }
         sqlite3_finalize(statement)
@@ -120,6 +128,13 @@ final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, M
             coords.append(coord)
             if sqlite3_column_int(stmt,3) == 1 { nearest = coord }
         }
+        if p.helicopter, let end = coords.last, let closest = nearest,
+           MKMapPoint(end).distance(to: MKMapPoint(closest)) > 1 {
+            let last = Flight(hex:p.hex, call:p.call, registration:p.hex, type:"ADS-B",
+                              coordinate:end, altitude:nil, speed:nil, track:nil, climb:nil,
+                              ground:false, seen:0, rotorCategory:true)
+            map.addAnnotation(Plane(last))
+        }
         let house = MKPointAnnotation(); house.coordinate = home; house.title = "Home"; map.addAnnotation(house)
         var bounds = MKMapRect(origin:MKMapPoint(home),size:MKMapSize(width:1,height:1)).insetBy(dx:-3500,dy:-3500)
         for coord in coords { bounds = bounds.union(MKMapRect(origin:MKMapPoint(coord),size:MKMapSize(width:1,height:1))) }
@@ -137,6 +152,9 @@ final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, M
         return renderer
     }
     func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+        if let plane = annotation as? Plane {
+            return PlaneView(annotation:plane,reuseIdentifier:nil)
+        }
         if annotation.title == "Closest observed" {
             let dot = MKAnnotationView(annotation:annotation,reuseIdentifier:nil)
             dot.frame.size = NSSize(width:14,height:14); dot.wantsLayer = true
@@ -151,23 +169,51 @@ final class PassageBook: NSObject, NSTableViewDataSource, NSTableViewDelegate, M
     }
     @objc private func lookup() {
         guard rows.indices.contains(table.clickedRow) else { return }
-        let p = rows[table.clickedRow]; flightInfo(hex:p.hex,call:p.call)
+        let p = rows[table.clickedRow]; flightInfo(hex:p.hex,call:p.call,passage:p)
     }
 }
 
-func flightInfo(hex:String,call:String) {
+func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = nil) {
+    let hlp = Rotorcraft.isHLP(hex, flight?.registration ?? "")
+    let service = Rotorcraft.lifeliner(call)
+    let helicopter = hlp || service != nil || flight?.isHelicopter == true || passage?.helicopter == true
+    let agent = "PlanesNearHome/1.22 (+https://github.com/Skjagodski/planes-near-home)"
+    func requestFor(_ url: URL) -> URLRequest {
+        var request = URLRequest(url:url,timeoutInterval:8)
+        request.setValue(agent,forHTTPHeaderField:"User-Agent")
+        return request
+    }
     var url = URLComponents(string:"https://api.adsbdb.com/v0/aircraft")!
     url.path += "/" + hex
     if call.uppercased() != hex.uppercased() { url.queryItems = [URLQueryItem(name:"callsign",value:call)] }
     guard let address = url.url else { return }
-    URLSession.shared.dataTask(with:address) { data, _, error in
+    func details(_ data: Data?, _ error: Error?) {
         var lines = [String]()
         let json = data.flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] }
         let response = json?["response"] as? [String:Any]
-        if let ac = response?["aircraft"] as? [String:Any] {
+        if let service { lines.append(service + " · Air ambulance") }
+        if hlp {
+            lines += ["Airbus H135 · PH-HLP", "ANWB Medical Air Assistance"]
+        } else if let ac = response?["aircraft"] as? [String:Any] {
             lines += ["manufacturer","type","registration","registered_owner"].compactMap { ac[$0] as? String }
         }
-        if let route = response?["flightroute"] as? [String:Any] {
+        if helicopter {
+            if lines.isEmpty { lines.append("Helicopter") }
+            if !hlp, let f = flight, response?["aircraft"] == nil {
+                if f.displayType != "Helicopter" { lines.append(f.displayType) }
+                if f.registration != "Unknown", f.registration != hex { lines.append(f.registration) }
+            }
+            if let p = passage {
+                let stamp = DateFormatter.localizedString(from:p.time,dateStyle:.medium,timeStyle:.medium)
+                lines.append("Closest observed: \(p.meters) m · \(stamp)")
+            } else if let f = flight {
+                lines.append(String(format:"%.1f km from home",f.km))
+                if let h = f.altitude { lines.append(String(format:"Altitude: %.0f m above sea level",h*0.3048)) }
+                if let speed = f.speed { lines.append(String(format:"Speed: %.0f km/h",speed*1.852)) }
+            }
+        }
+        let routeInfo = response?["flightroute"] as? [String:Any]
+        if !helicopter, let route = routeInfo {
             if let number = route["callsign_iata"] as? String { lines.append(number) }
             let airports = ["origin","destination"].compactMap { key -> String? in
                 guard let airport = route[key] as? [String:Any] else { return nil }
@@ -177,20 +223,23 @@ func flightInfo(hex:String,call:String) {
         }
         let message = lines.isEmpty ? (error?.localizedDescription ?? "No aircraft details found on adsbdb.") : lines.joined(separator:"\n")
         let aircraft = response?["aircraft"] as? [String:Any]
+        let source = hlp ? "Aircraft identified by Planes Near Home" :
+            (routeInfo != nil && !helicopter ? "Source: adsbdb · scheduled route only. Live status may vary." :
+             (aircraft != nil ? "Source: adsbdb" : ""))
         let photoURL = (aircraft?["url_photo"] as? String).flatMap(URL.init(string:))
         func present(_ photo: Data?, credit: String? = nil, page: URL? = nil) {
             DispatchQueue.main.async {
                 let alert = NSAlert()
                 alert.messageText = "\(call) · \(hex)"
-                alert.informativeText = message + "\n\nSource: adsbdb · scheduled route only. Live status may vary."
+                alert.informativeText = message + (source.isEmpty ? "" : "\n\n" + source)
                 if let photo, let image = NSImage(data: photo), image.isValid {
                     let view = NSImageView(frame:NSRect(x:0,y:0,width:350,height:210))
                     view.image = image
                     view.imageScaling = .scaleProportionallyUpOrDown
-                    view.setAccessibilityLabel("Aircraft photo " + (aircraft?["registration"] as? String ?? hex))
+                    view.setAccessibilityLabel("Aircraft photo " + (hlp ? "PH-HLP" : (aircraft?["registration"] as? String ?? hex)))
                     alert.accessoryView = view
                     alert.informativeText += "\nPhoto: " + (credit ?? photoURL?.host ?? "adsbdb")
-                } else if aircraft != nil {
+                } else if aircraft != nil || helicopter {
                     alert.informativeText += "\nNo aircraft photo available."
                 }
                 alert.addButton(withTitle:"OK")
@@ -198,17 +247,28 @@ func flightInfo(hex:String,call:String) {
                 if alert.runModal() == .alertSecondButtonReturn, let page { NSWorkspace.shared.open(page) }
             }
         }
-        func alternativePhoto() {
+        let registration = hlp ? "PH-HLP" : (aircraft?["registration"] as? String ?? flight?.registration)
+        func alternativePhoto(useRegistration: Bool = true) {
+            var key = "hex/" + hex
+            if useRegistration, let reg = registration, reg != hex, reg != "Unknown",
+               !reg.isEmpty, reg.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) {
+                key = "reg/" + reg
+            }
             guard hex.count == 6, hex.allSatisfy({ $0.isHexDigit }),
-                  let api = URL(string:"https://api.planespotters.net/pub/photos/hex/" + hex) else { present(nil); return }
-            URLSession.shared.dataTask(with:URLRequest(url:api,timeoutInterval:8)) { data, _, _ in
+                  let api = URL(string:"https://api.planespotters.net/pub/photos/" + key) else { present(nil); return }
+            let byRegistration = key.hasPrefix("reg/")
+            URLSession.shared.dataTask(with:requestFor(api)) { data, _, _ in
                 let result = data.flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] }
+                if byRegistration, let matches = result?["photos"] as? [[String:Any]], matches.isEmpty {
+                    alternativePhoto(useRegistration:false)
+                    return
+                }
                 guard let entry = (result?["photos"] as? [[String:Any]])?.first,
                       let thumb = entry["thumbnail_large"] as? [String:Any],
                       let path = thumb["src"] as? String, let url = URL(string:path), url.scheme == "https",
                       let name = entry["photographer"] as? String,
                       let link = entry["link"] as? String, let page = URL(string:link), page.scheme == "https" else { present(nil); return }
-                URLSession.shared.dataTask(with:URLRequest(url:url,timeoutInterval:8)) { bytes, _, _ in
+                URLSession.shared.dataTask(with:requestFor(url)) { bytes, _, _ in
                     present(bytes, credit:name + " · Planespotters.net", page:page)
                 }.resume()
             }.resume()
@@ -219,5 +279,9 @@ func flightInfo(hex:String,call:String) {
             let ok = (response as? HTTPURLResponse)?.statusCode == 200
             if ok, let data, NSBitmapImageRep(data:data) != nil { present(data) } else { alternativePhoto() }
         }.resume()
+    }
+    if hlp { details(nil,nil); return }
+    URLSession.shared.dataTask(with:requestFor(address)) { data, _, error in
+        details(data,error)
     }.resume()
 }

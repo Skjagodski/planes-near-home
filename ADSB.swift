@@ -101,6 +101,7 @@ private struct CPR {
 final class ADSBDecoder {
     private struct Aircraft {
         var call: String?
+        var rotorCategory = false
         var speed: Double?
         var course: Double?
         var velocityTime = Date.distantPast
@@ -131,6 +132,7 @@ final class ADSBDecoder {
             return value
         }
         if (1...4).contains(type) {
+            if type == 4 && bits(38,40) == 7 { state.rotorCategory = true }
             let name = String(stride(from: 41, through: 83, by: 6).map {
                 Self.alphabet[bits($0,$0+5)]
             }).trimmingCharacters(in: .whitespaces)
@@ -161,6 +163,6 @@ final class ADSBDecoder {
         let fresh = now.timeIntervalSince(state.velocityTime) < 30
         return Flight(hex: id, call: state.call ?? id, registration: id, type: "ADS-B",
                       coordinate: position, altitude: altitude, speed: fresh ? state.speed : nil,
-                      track: fresh ? state.course : nil, climb: nil, ground: false, seen: 0)
+                      track: fresh ? state.course : nil, climb: nil, ground: false, seen: 0, rotorCategory: state.rotorCategory)
     }
 }

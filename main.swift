@@ -64,11 +64,40 @@ func bearing(_ point: CLLocationCoordinate2D) -> Double {
     return (atan2(sin(d)*cos(b), cos(a)*sin(b)-sin(a)*cos(b)*cos(d)) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
 }
 func compass(_ degrees: Double) -> String { ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Int((degrees + 22.5)/45) % 8] }
+enum Rotorcraft {
+    // Identification frame TC 4, category 7 (A7). A callsign describes a service,
+    // not a particular airframe, so never infer a registration from it.
+    static let types: Set<String> = [
+        "EC35","EC45","EC30","EC20","EC25","EC55","EC75","H145","H160","H175",
+        "AS50","AS55","AS65","AS32","A109","A119","A139","A169","A189","B06",
+        "B407","B412","B429","B505","B212","B430","B47G","BK17","BO15",
+        "R22","R44","R66","S76","S92","S61","S70","H60","H47","H64","NH90","MD52","MD60","MD90"
+    ]
+    static func lifeliner(_ call: String) -> String? {
+        let id = call.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard ["LIFELN1","LIFELN2","LIFELN3","LIFELN4"].contains(id) else { return nil }
+        return "Lifeliner " + id.suffix(1)
+    }
+    static func isHLP(_ hex: String, _ registration: String = "") -> Bool {
+        hex.uppercased() == "486A30" || registration.uppercased() == "PH-HLP"
+    }
+}
+
 struct Flight {
     let hex: String, call: String, registration: String, type: String
     let coordinate: CLLocationCoordinate2D
     let altitude: Double?, speed: Double?, track: Double?, climb: Double?
     let ground: Bool, seen: Double
+    var rotorCategory = false
+    var isHelicopter: Bool {
+        rotorCategory || Rotorcraft.isHLP(hex, registration) ||
+        Rotorcraft.lifeliner(call) != nil || Rotorcraft.types.contains(type.uppercased())
+    }
+    var displayRegistration: String { Rotorcraft.isHLP(hex, registration) ? "PH-HLP" : registration }
+    var displayType: String {
+        if Rotorcraft.isHLP(hex, registration) { return "H135" }
+        return isHelicopter && ["ADS-B","Unknown"].contains(type) ? "Helicopter" : type
+    }
     var km: Double { distance(coordinate) }
 }
 func parse(_ data: Data) throws -> [Flight] {
@@ -80,7 +109,7 @@ func parse(_ data: Data) throws -> [Flight] {
               let seen = number(row["seen_pos"]), seen >= 0, seen <= 120 else { return nil }
         guard !["GND","EMER"].contains(row["t"] as? String ?? ""), !["C1","C2","C3"].contains(row["category"] as? String ?? "") else { return nil }
         let call = (row["flight"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return Flight(hex: hex, call: call.isEmpty ? hex.uppercased() : call, registration: row["r"] as? String ?? "Unknown", type: row["t"] as? String ?? "Unknown", coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon), altitude: number(row["alt_baro"]), speed: number(row["gs"]), track: number(row["track"]), climb: number(row["baro_rate"]), ground: row["alt_baro"] as? String == "ground", seen: seen)
+        return Flight(hex: hex, call: call.isEmpty ? hex.uppercased() : call, registration: row["r"] as? String ?? "Unknown", type: row["t"] as? String ?? "Unknown", coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon), altitude: number(row["alt_baro"]), speed: number(row["gs"]), track: number(row["track"]), climb: number(row["baro_rate"]), ground: row["alt_baro"] as? String == "ground", seen: seen, rotorCategory: (row["category"] as? String)?.uppercased() == "A7")
     }.sorted { $0.km < $1.km }
 }
 final class Plane: NSObject, MKAnnotation {
@@ -97,23 +126,63 @@ final class PlaneView: MKAnnotationView {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         frame = NSRect(x: 0, y: 0, width: 40, height: 40)
         canShowCallout = false; collisionMode = .circle; displayPriority = .required
-        setAccessibilityLabel((annotation as? Plane)?.flight.call ?? "Aircraft")
+        if let f = (annotation as? Plane)?.flight {
+            setAccessibilityLabel((f.isHelicopter ? "Helicopter " : "Aircraft ") + f.call)
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
+    // Keep the side profile upright. The small rim marker shows ground track.
+    private func drawHelicopter(_ flight: Flight) {
+        let ink = chosen ? NSColor.systemYellow : NSColor.systemCyan
+        ink.setFill(); ink.setStroke()
+        if let track = flight.track {
+            let angle = CGFloat(track) * .pi / 180
+            NSBezierPath(ovalIn: NSRect(x:18.5+16*sin(angle),y:18.5+16*cos(angle),width:3,height:3)).fill()
+        }
+        let transform = NSAffineTransform()
+        if let track = flight.track, track > 180 {
+            transform.translateX(by:40,yBy:0); transform.scaleX(by:-1,yBy:1)
+        }
+        transform.concat()
+        func line(_ x: CGFloat,_ y: CGFloat,_ x2: CGFloat,_ y2: CGFloat,_ width: CGFloat = 2) {
+            let p = NSBezierPath()
+            p.lineWidth = width; p.lineCapStyle = .round
+            p.move(to: NSPoint(x:x,y:y)); p.line(to: NSPoint(x:x2,y:y2)); p.stroke()
+        }
+        line(12,29,33,29); line(22,29,22,25)
+        line(8,23,17,20,3); line(7,20.5,9,25.5); line(5.5,24,10.5,22)
+        line(20,16,19,12); line(27,16,26,12)
+        line(16,12,30,12); line(30,12,32,13.5)
+        let cabin = NSBezierPath()
+        cabin.move(to: NSPoint(x:20,y:15))
+        cabin.curve(to:NSPoint(x:20,y:25),controlPoint1:NSPoint(x:13,y:15),controlPoint2:NSPoint(x:13,y:25))
+        cabin.line(to:NSPoint(x:24,y:25))
+        cabin.curve(to:NSPoint(x:29,y:15),controlPoint1:NSPoint(x:32,y:25),controlPoint2:NSPoint(x:38,y:15))
+        cabin.close(); cabin.fill()
+        NSColor(calibratedWhite:0.09,alpha:1).setFill()
+        let glass = NSBezierPath()
+        glass.move(to:NSPoint(x:25,y:23))
+        glass.curve(to:NSPoint(x:31,y:19),controlPoint1:NSPoint(x:28,y:23),controlPoint2:NSPoint(x:30,y:21))
+        glass.line(to:NSPoint(x:25,y:19)); glass.close(); glass.fill()
+    }
     override func draw(_ dirtyRect: NSRect) {
         guard let plane = annotation as? Plane else { return }
         NSColor(calibratedWhite: 0.06, alpha: 0.83).setFill()
         NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2)).fill()
         NSGraphicsContext.saveGraphicsState()
-        let transform = NSAffineTransform()
-        transform.translateX(by:20,yBy:20)
-        transform.rotate(byDegrees:CGFloat(-(plane.flight.track ?? 0)))
-        transform.concat()
-        let path = NSBezierPath()
-        let shape: [(CGFloat,CGFloat)] = [(0,15),(-3,4),(-13,-1),(-13,-4),(-3,-2),(-2,-10),(-6,-13),(0,-10),(6,-13),(2,-10),(3,-2),(13,-4),(13,-1),(3,4)]
-        path.move(to: NSPoint(x: shape[0].0, y: shape[0].1))
-        for p in shape.dropFirst() { path.line(to: NSPoint(x:p.0,y:p.1)) }; path.close()
-        (chosen ? NSColor.systemYellow : NSColor.systemCyan).setFill(); path.fill()
+        if plane.flight.isHelicopter {
+            drawHelicopter(plane.flight)
+        } else {
+            let transform = NSAffineTransform()
+            transform.translateX(by:20,yBy:20)
+            transform.rotate(byDegrees:CGFloat(-(plane.flight.track ?? 0)))
+            transform.concat()
+            let path = NSBezierPath()
+            let shape: [(CGFloat,CGFloat)] = [(0,15),(-3,4),(-13,-1),(-13,-4),(-3,-2),(-2,-10),(-6,-13),(0,-10),(6,-13),(2,-10),(3,-2),(13,-4),(13,-1),(3,4)]
+            path.move(to: NSPoint(x: shape[0].0, y: shape[0].1))
+            for p in shape.dropFirst() { path.line(to: NSPoint(x:p.0,y:p.1)) }; path.close()
+            (chosen ? NSColor.systemYellow : NSColor.systemCyan).setFill(); path.fill()
+        }
         NSGraphicsContext.restoreGraphicsState()
         if chosen { NSColor.systemYellow.setStroke(); let circle = NSBezierPath(ovalIn: bounds.insetBy(dx:1.5,dy:1.5)); circle.lineWidth = 2; circle.stroke() }
     }
@@ -123,7 +192,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     var radioPanel: RadioPanel?
     lazy var passages = PassageBook()
     @objc func lookupFlight() {
-        if let f = listed.first(where: { $0.hex == selection }) { flightInfo(hex:f.hex,call:f.call) }
+        if let f = listed.first(where: { $0.hex == selection }) { flightInfo(hex:f.hex,call:f.call,flight:f) }
     }
     let infoButton = NSButton(title:"Flight info…",target:nil,action:nil)
     let radioButton = NSButton(title:"Radio…",target:nil,action:nil)
@@ -474,7 +543,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.21.5 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.22 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
@@ -563,7 +632,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         let speed = f.speed.map { String(format:"Speed: %.0f km/h",$0*1.852) } ?? "Speed unknown"
         let course = f.track.map { String(format:"Track: %.0f°",$0) } ?? "Track unknown"
         let seconds = Int(f.seen + max(0,Date().timeIntervalSince(localPlanes[f.hex]?.1 ?? fetched ?? Date())))
-        detail.stringValue = "\(f.call) · \(f.type)\n\(f.registration)\n\n\(String(format:"%.1f",f.km)) km · \(compass(bearing(f.coordinate))) of home\n\(height)\n\(speed) · \(course)\nPosition: \(seconds/60)m \(seconds%60)s old"
+        detail.stringValue = "\(f.call) · \(f.displayType)\n\(f.displayRegistration)\(f.isHelicopter && f.displayType != "Helicopter" ? " · Helicopter" : "")\n\n\(String(format:"%.1f",f.km)) km · \(compass(bearing(f.coordinate))) of home\n\(height)\n\(speed) · \(course)\nPosition: \(seconds/60)m \(seconds%60)s old"
         if let nearest = closest[id] {
             let meters = Int((nearest.km * 1000).rounded())
             detail.stringValue += "\nClosest observed: \(meters) m at \(passageTime.string(from: nearest.time))"
@@ -571,7 +640,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     }
     func numberOfRows(in tableView: NSTableView) -> Int { listed.count }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let f = listed[row], label = NSTextField(labelWithString:"\(f.call)   ·   \(String(format:"%.1f",f.km)) km\n\(f.type)  ·  \(f.ground ? "on the ground" : f.altitude.map { String(format:"%.0f m",$0*0.3048) } ?? "altitude unknown")  ·  \(compass(bearing(f.coordinate)))")
+        let f = listed[row], label = NSTextField(labelWithString:"\(f.call)   ·   \(String(format:"%.1f",f.km)) km\n\(f.displayType)  ·  \(f.ground ? "on the ground" : f.altitude.map { String(format:"%.0f m",$0*0.3048) } ?? "altitude unknown")  ·  \(compass(bearing(f.coordinate)))")
         if let received = localPlanes[f.hex]?.1 {
             let seconds = max(0, Int(Date().timeIntervalSince(received)))
             label.stringValue += " · \(seconds / 60)m \(seconds % 60)s ago"
@@ -642,6 +711,25 @@ if CommandLine.arguments.contains("--self-test") {
     precondition(zip(flights,flights.dropFirst()).allSatisfy { $0.km <= $1.km })
     precondition(distance(home) < 0.001)
     precondition(compass(0) == "north" && compass(359) == "north" && compass(225) == "southwest")
+    let testRows = Data(#"{"ac":[{"hex":"486a30","flight":"LIFELN1","lat":52,"lon":4,"seen_pos":1},{"hex":"abc123","category":"A7","lat":52,"lon":4,"seen_pos":1},{"hex":"123abc","t":"EC35","lat":52,"lon":4,"seen_pos":1},{"hex":"def123","t":"B738","category":"A3","lat":52,"lon":4,"seen_pos":1}]}"#.utf8)
+    let testFlights = try parse(testRows)
+    precondition(testFlights.filter(\.isHelicopter).count == 3)
+    precondition(testFlights.first { $0.hex == "486a30" }?.displayRegistration == "PH-HLP")
+    precondition(Rotorcraft.lifeliner("lifeln1 ") == "Lifeliner 1" && Rotorcraft.lifeliner("LIFELN10") == nil)
+    // Decode an identification message followed by two airborne position frames.
+    for category: UInt8 in [0x27, 0x23, 0x1f] {
+        let decoder = ADSBDecoder()
+        let now = Date()
+        var bytes = [UInt8](repeating:0,count:14)
+        bytes[4] = category
+        _ = decoder.decode(bytes,at:now)
+        bytes[4] = 11 << 3
+        _ = decoder.decode(bytes,at:now)
+        bytes[6] = 4
+        let decoded = decoder.decode(bytes,at:now)
+        precondition(decoded?.isHelicopter == (category == 0x27))
+    }
+    print("PASS: helicopter classification, Lifeliner and ADS-B A7 decoding")
     let malformed = Data("{\"ac\":[{\"hex\":\"bad\",\"lat\":100,\"lon\":4,\"seen_pos\":0},{\"hex\":\"stale\",\"lat\":52,\"lon\":4,\"seen_pos\":999}]}".utf8)
     let invalid = try parse(malformed)
     precondition(invalid.isEmpty)

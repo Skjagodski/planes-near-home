@@ -2,7 +2,7 @@
 
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
-**[Download Planes Near Home 1.21.5 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.21.5/Planes-Near-Home-1.21.5.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.22 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.22/Planes-Near-Home-1.22.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 3 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.21.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 3 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.21.pdf)**
 
@@ -16,7 +16,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 ## Getting started
 
-In version 1.21.5, open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Both PDFs are included in the app and open offline in your default PDF viewer.
+Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Both PDFs are included in the app and open offline in your default PDF viewer.
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
@@ -28,6 +28,16 @@ Internet mode requests a 35 nautical mile area from [adsb.lol](https://www.adsb.
 <a href="screenshots/location.png"><img src="screenshots/location.png" width="380" alt="Home location dialog with latitude 52.31 and longitude 4.77"></a>
 
 *Choose a reference point for all distances. These example coordinates place the orange house at Schiphol Airport.*
+
+## Helicopters in 1.22
+
+<img src="screenshots/aircraft-symbols.png" width="240" alt="Selected helicopter in yellow, helicopter in cyan and a fixed-wing aircraft">
+
+A side-view helicopter symbol marks recognised helicopters. A small dot on the rim shows the direction of travel when available. Select a helicopter to highlight it in yellow. In **Passages…**, click a saved helicopter flight to see its track and last recorded position. The pink dot still marks the closest observation.
+
+For example, **LIFELN1** is the callsign for Lifeliner 1. The aircraft with code **486A30** is **PH-HLP**, an Airbus H135 operated by ANWB Medical Air Assistance. Double-click the saved passage or select **Flight info…** for details and, when available, a photo. The callsign alone does not identify a particular airframe or the reason for a flight.
+
+The SDRplay decoder recognises ADS-B rotorcraft category A7. Internet data can also supply a helicopter type code. Known Lifeliner callsigns and the PH-HLP identifier work with all three sources, including CSV logs. With insufficient identification data, the standard aircraft symbol remains.
 
 ## Flight information and photos
 
@@ -114,7 +124,7 @@ You still have to work out which channel to listen to. The aeroplane tells you w
 
 ## Data and privacy
 
-Internet mode sends the chosen coordinates to adsb.lol. Maps use Apple Maps. Flight details use adsbdb and photo providers including Planespotters.net, which may receive the aircraft identifier or callsign. Settings are stored in macOS preferences. Each location has its own cache and passage history under ~/Library/Application Support/Planes Near Home/.
+Internet mode sends the chosen coordinates to adsb.lol. Maps use Apple Maps. Flight details use adsbdb and photo providers including Planespotters.net, which may receive the aircraft identifier, registration or callsign. Settings are stored in macOS preferences. Each location has its own cache and passage history under ~/Library/Application Support/Planes Near Home/.
 
 ## Build from source
 
