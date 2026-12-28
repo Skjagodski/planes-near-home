@@ -17,11 +17,11 @@ cp README.md "$APP_BUILD/Contents/Resources/README.md"
 /usr/bin/python3 - "$APP_BUILD" <<'PY'
 import plistlib,sys,pathlib
 root=pathlib.Path(sys.argv[1])
-info={'CFBundleIconFile':'AppIcon','CFBundleExecutable':'PlanesNearHome','CFBundleIdentifier':'io.github.skjagodski.planesnearhome','CFBundleName':'Planes Near Home','CFBundleDisplayName':'Planes Near Home','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.21.2','CFBundleVersion':'24','LSMinimumSystemVersion':'13.0','NSHighResolutionCapable':True,'NSPrincipalClass':'NSApplication'}
+info={'CFBundleIconFile':'AppIcon','CFBundleExecutable':'PlanesNearHome','CFBundleIdentifier':'io.github.skjagodski.planesnearhome','CFBundleName':'Planes Near Home','CFBundleDisplayName':'Planes Near Home','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.21.3','CFBundleVersion':'25','LSMinimumSystemVersion':'13.0','NSHighResolutionCapable':True,'NSPrincipalClass':'NSApplication'}
 (root/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
 PY
 codesign --force --deep --sign - "$APP_BUILD"
 codesign --verify --deep --strict "$APP_BUILD"
 ditto --norsrc "$APP_BUILD" "build/Planes Near Home.app"
-ditto -c -k --keepParent --norsrc "$APP_BUILD" "build/Planes-Near-Home-1.21.2.zip"
+ditto -c -k --keepParent --norsrc "$APP_BUILD" "build/Planes-Near-Home-1.21.3.zip"
 echo "$PWD/build/Planes Near Home.app"

@@ -2,7 +2,7 @@
 
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
-**[Download Planes Near Home 1.21.2 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.21.2/Planes-Near-Home-1.21.2.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.21.3 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.21.3/Planes-Near-Home-1.21.3.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 3 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.21.pdf)** · Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
@@ -14,7 +14,7 @@ See which aircraft are passing nearby on a Mac. Select a plane to see its direct
 
 ## Getting started
 
-In version 1.21.2, choose **Help → Planes Near Home User Guide (PDF)…** to open the illustrated 1.21 guide in your default PDF viewer. The guide is included in the app and works offline.
+In version 1.21.3, choose **Help → Planes Near Home User Guide (PDF)…** to open the illustrated 1.21 guide in your default PDF viewer. The guide is included in the app and works offline.
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
@@ -44,7 +44,7 @@ Version 1.21 adds **SDRplay RSP1B** as a separate source. The RSP1B receives air
 1. Install [SDRconnect for Apple silicon](https://sdrplay.com/sdrconnect/) in **Applications**. Connect the RSP1B by USB and attach an antenna suitable for 1090 MHz. Close any other program using the RSP1B.
 2. Select **SDRplay RSP1B** in Planes Near Home. It starts the included SDRconnect headless receiver, mutes its audio and tunes it to 1090 MHz at 6 MS/s. Allow a few seconds for startup. The source is remembered. Changing sources or quitting stops the helper.
 3. Watch the ADS-B message counter. A plane appears after two matching airborne position messages arrive within ten seconds. The six-character aircraft address may appear before the callsign. A position can stay in the list for up to ten minutes. Check its age before interpreting the map.
-4. For voice, connect the iCOM to [SDR-Receiver](https://ham-radio-apps.com/sdr-receiver/), switch off ADS-B RX **on the iCOM** and recall an airband memory. Use the **Radio…** instructions below to tune it from the map.
+4. Leave **SDRplay RSP1B** selected. Connect the iCOM to [SDR-Receiver](https://ham-radio-apps.com/sdr-receiver/) and recall an airband memory. The SDRplay keeps tracking aircraft while you listen to Schiphol on the iCOM.
 
 The RSP1B supplies positions directly over USB without an internet flight feed. The app uses a local encrypted WebSocket with a fresh certificate and password for each session. SDRconnect listens on a temporary TCP port on all network interfaces. Planes Near Home connects over loopback. The app decodes airborne DF17 messages and stores passages locally. No Python installation is needed.
 
@@ -74,7 +74,9 @@ The antenna I use with the iCOM has no make or model number on it. The one on th
 
 *The close-up shows the D220R model number on the antenna and the MR5A marking on its base.*
 
-## Using an SDR-Receiver CSV log instead
+## Using the iCOM alone for ADS-B
+
+Without an SDRplay, you can use the iCOM to receive aircraft positions. Its ADS-B decoder then occupies the entire receiver. To switch to two receivers, select **SDRplay RSP1B** in Planes Near Home, switch off **RX** in the iCOM’s ADS-B decoder and recall an airband memory.
 
 With an iCOM IC-R8600 connected over USB, select ANT 1 in [SDR-Receiver](https://ham-radio-apps.com/sdr-receiver/) and enable ADS-B reception at 1090 MHz. Switch on RX and LOG. Save the CSV inside SDR-Receiver’s Documents folder so it can also create the UAT companion file. See the [SDR-Receiver manual](https://documents.roskosch.de/sdr-receiver/) for setup instructions.
 
@@ -90,15 +92,17 @@ Choose **My antenna**. The app remembers your source, looks for the newest compa
 
 *The turquoise line connects the positions received from VLG54VK. The pink dot marks its closest recorded position to the example home at Schiphol, 4,168 metres away at 11:13:31.*
 
-## Optional voice receiver
+## Listen to Schiphol while the SDRplay tracks aircraft
 
 <a href="screenshots/icom-ic-r8600.jpg"><img src="screenshots/icom-ic-r8600.jpg" width="800" alt="iCOM IC-R8600 between two Realistic speakers, with USB mode on the display"></a>
 
 *The iCOM IC-R8600 receives the radio traffic. In this setup I listen through the laptop speakers. I bought the two Realistic speakers at Tandy in the 1980s and use them when I take the audio directly from the iCOM. The display shows USB in this photo. To listen to the pilots and controllers at Schiphol, I recall an AM memory in SDR-Receiver while the SDRplay keeps tracking aircraft.*
 
-When using the iCOM for ADS-B, switch its ADS-B RX off before listening to voice. A separate RSP1B can keep receiving positions. Recall an airband memory in SDR-Receiver (AM, 6 kHz, fast AGC, squelch off). Enable the local Hamlib server with Read and tune permission, normally on port 4532. Open **Radio** and use **Test connection** to read the current settings.
+With the SDRplay taking care of ADS-B reception, the iCOM is free to listen to air traffic continuously. Recall an airband memory in SDR-Receiver (AM, 6 kHz, fast AGC, squelch off). Enable the local Hamlib server with **Read and tune** permission, normally on port 4532. In Planes Near Home, open **Radio…** and click **Test connection (read only)**.
 
-Choose a Schiphol preset or enter a local airband channel, then click **Tune**. The app changes only frequency via localhost. ADS-B data does not identify the active voice channel. Audio and memory selection stay in SDR-Receiver.
+Choose a Schiphol preset or enter a local airband channel, then click **Tune**. Only the iCOM’s frequency changes. The SDRplay keeps receiving positions and the aircraft keep moving across the map. Audio and memory selection stay in SDR-Receiver.
+
+You still have to work out which channel to listen to. The aeroplane tells you where it is but keeps that little detail to itself.
 
 ## Data and privacy
 
