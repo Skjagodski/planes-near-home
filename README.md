@@ -8,7 +8,7 @@ See which aircraft are passing nearby on a Mac. Select a plane to see its direct
 
 *In this recording, DAL46 was 2.8 km southwest of the orange home marker at Schiphol. Select any aircraft to see its distance, altitude, speed and direction.*
 
-[Read how I use Planes Near Home with my Icom IC-R8600 on the Kostverlorenvaart blog](https://kostverlorenvaart.blogspot.com/2026/12/planes-near-home.html).
+[Read how I use Planes Near Home with my SDRplay RSP1B and Icom IC-R8600 on the Kostverlorenvaart blog](https://kostverlorenvaart.blogspot.com/2026/12/planes-near-home.html).
 
 ## Getting started
 
@@ -44,6 +44,28 @@ Version 1.21 adds **SDRplay RSP1B** as a separate source. The RSP1B receives air
 
 The RSP1B supplies positions directly over USB without an internet flight feed. The app uses a local encrypted WebSocket with a fresh certificate and password for each session. SDRconnect listens on a temporary TCP port on all network interfaces. Planes Near Home connects over loopback. The app decodes airborne DF17 messages and stores passages locally. No Python installation is needed.
 
+### Two receivers by the window
+
+<a href="screenshots/sdrplay-rsp1b.jpg"><img src="screenshots/sdrplay-rsp1b.jpg" width="800" alt="SDRplay RSP1B with the antenna cable on the left and the USB cable on the right"></a>
+
+*My SDRplay RSP1B, with the antenna cable on the left and the USB connection to my Mac on the right.*
+
+I connected the Diamond D220R to the SDRplay and plugged both receivers into the same Mac. With the two antennas side by side at the window, I could hear the conversations at Schiphol clearly on the Icom while the SDRplay picked up aircraft on 1090 MHz. In ten seconds we recorded 119 positions from 13 aircraft.
+
+<a href="screenshots/antennas-by-the-window.jpg"><img src="screenshots/antennas-by-the-window.jpg" width="420" alt="Two antennas by the window, the taller silver one on the left and the smaller Diamond D220R on the right"></a>
+
+*On the left, the antenna I use with the Icom to listen to Schiphol. On the right, the Diamond D220R connected to the SDRplay RSP1B for ADS-B.*
+
+### Identifying the Diamond D220R
+
+The antenna I use with the Icom has no make or model number on it. The one on the right in the photograph below is the Diamond D220R. It works perfectly with my SDRplay.
+
+<a href="screenshots/antennas.jpg"><img src="screenshots/antennas.jpg" width="1000" alt="The upright antenna on the right beside a large loop antenna"></a>
+
+<a href="screenshots/diamond-d220r.jpg"><img src="screenshots/diamond-d220r.jpg" width="320" alt="Close-up of the Diamond D220R antenna label and the MR5A marking on its base"></a>
+
+*The close-up shows the D220R model number on the antenna and the MR5A marking on its base.*
+
 ## Using an SDR-Receiver CSV log instead
 
 With an Icom IC-R8600 connected over USB, select ANT 1 in [SDR-Receiver](https://ham-radio-apps.com/sdr-receiver/) and enable ADS-B reception at 1090 MHz. Switch on RX and LOG. Save the CSV inside SDR-Receiver’s Documents folder so it can also create the UAT companion file. See the [SDR-Receiver manual](https://documents.roskosch.de/sdr-receiver/) for setup instructions.
@@ -59,16 +81,6 @@ Choose **My antenna**. The app remembers your source, looks for the newest compa
 <a href="screenshots/passage.png"><img src="screenshots/passage.png" width="720" alt="Saved track of VLG54VK in turquoise, with a pink dot east of the orange home marker"></a>
 
 *The turquoise line connects the positions received from VLG54VK. The pink dot marks its closest recorded position to the example home at Schiphol, 4,168 metres away at 11:13:31.*
-
-### Which antenna?
-
-For ADS-B at 1090 MHz I use an antenna that looks like the one on the right. Mine has no make or model number on it, which is why I photographed this other one.
-
-<a href="screenshots/antennas.jpg"><img src="screenshots/antennas.jpg" width="1000" alt="The upright antenna on the right beside a large loop antenna"></a>
-
-<a href="screenshots/diamond-d220r.jpg"><img src="screenshots/diamond-d220r.jpg" width="320" alt="Close-up of the Diamond D220R antenna label and the MR5A marking on its base"></a>
-
-*The antenna in the photographs is a Diamond D220R. I must give it another try. The first time I connected it I picked up mostly interference. I have no idea whether the antenna had anything to do with that.*
 
 ## Optional voice receiver
 
