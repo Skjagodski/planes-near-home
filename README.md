@@ -23,6 +23,16 @@ Internet mode requests a 35 nautical mile area from [adsb.lol](https://www.adsb.
 
 *Choose a reference point for all distances. These example coordinates place the orange house at Schiphol Airport.*
 
+## Flight information and photos
+
+Select a plane on the map or in **Nearest aircraft**, then click **Flight info…**. To look up a plane that has already gone by, open **Passages…** and double-click a saved flight.
+
+<a href="screenshots/flight-info.png"><img src="screenshots/flight-info.png" width="1000" alt="Flight info for KLM1042 showing the KLM Embraer PH-NXO, its scheduled route and a photo by Shin Ko"></a>
+
+*Here I selected KLM1042. The registration, PH-NXO, identifies the particular KLM Embraer in Shin Ko’s photograph. Click **Open photo page** to see it on Planespotters.net.*
+
+The aircraft details and scheduled route come from adsbdb. In this example it lists KL1042 from Málaga to Amsterdam. The actual route may vary, and a route or photograph may be unavailable.
+
 ## Using your own antenna
 
 With an Icom IC-R8600 connected over USB, select ANT 1 in [SDR-Receiver](https://ham-radio-apps.com/sdr-receiver/) and enable ADS-B reception at 1090 MHz. Switch on RX and LOG. Save the CSV inside SDR-Receiver’s Documents folder so it can also create the UAT companion file. See the [SDR-Receiver manual](https://documents.roskosch.de/sdr-receiver/) for setup instructions.
@@ -36,6 +46,16 @@ Choose **My antenna**. The app remembers your source, looks for the newest compa
 <a href="screenshots/passage.png"><img src="screenshots/passage.png" width="720" alt="Saved track of VLG54VK in turquoise, with a pink dot east of the orange home marker"></a>
 
 *The turquoise line connects the positions received from VLG54VK. The pink dot marks its closest recorded position to the example home at Schiphol, 4,168 metres away at 11:13:31.*
+
+### Which antenna?
+
+For ADS-B at 1090 MHz I use an antenna that looks like the one on the right. Mine has no make or model number on it, which is why I photographed this other one.
+
+<a href="screenshots/antennas.jpg"><img src="screenshots/antennas.jpg" width="1000" alt="The upright antenna on the right beside a large loop antenna"></a>
+
+<a href="screenshots/diamond-d220r.jpg"><img src="screenshots/diamond-d220r.jpg" width="320" alt="Close-up of the Diamond D220R antenna label and the MR5A marking on its base"></a>
+
+*The antenna in the photographs is a Diamond D220R. I must give it another try. The first time I connected it I picked up mostly interference. I have no idea whether the antenna had anything to do with that.*
 
 ## Optional voice receiver
 
