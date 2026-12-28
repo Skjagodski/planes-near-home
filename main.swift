@@ -136,6 +136,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     let nearby = NSButton(checkboxWithTitle: "Within 15 km only", target: nil, action: nil)
     var flights: [Flight] = [], listed: [Flight] = [], planes: [String:Plane] = [:], selection: String?
     var fetched: Date?, nextFetch = Date.distantPast, inFlight = false, failure: String?
+    var receiver: SDRplay?
     var localURL: URL?
     var localOffset: UInt64 = 0
     var remainder = Data()
@@ -194,7 +195,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         table.action = #selector(frameClickedFlight)
         let column = NSTableColumn(identifier:NSUserInterfaceItemIdentifier("flight")); column.width = 288; table.addTableColumn(column); table.headerView = nil; table.rowHeight = 48; table.delegate = self; table.dataSource = self; table.allowsEmptySelection = true; table.usesAlternatingRowBackgroundColors = true; scroll.documentView = table
         credit.font = .systemFont(ofSize:11); credit.textColor = .secondaryLabelColor
-        source.addItems(withTitles:["Internet · adsb.lol","My antenna","Choose another antenna log…"]); source.target=self; source.action=#selector(changeSource)
+        source.addItems(withTitles:["Internet · adsb.lol","My antenna","Choose another antenna log…","SDRplay RSP1B"]); source.target=self; source.action=#selector(changeSource)
         for view in [title,address,homeControls,source,ranges,airborne,nearby,tools,status,age,line,detail,heading,scroll,credit] as [NSView] { panel.addArrangedSubview(view) }
         for view in [status,age,line,detail,scroll,credit] as [NSView] { view.widthAnchor.constraint(equalTo:panel.widthAnchor,constant:-36).isActive = true }
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant:130).isActive = true
@@ -206,6 +207,9 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         if let index = CommandLine.arguments.firstIndex(of:"--fixture"), CommandLine.arguments.count > index+1 {
             fixtureMode = true
             do { flights = try parse(Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[index+1]))); fetched = Date(); updateFlights(); status.stringValue = "TEST DATA — recorded positions"; if let flight = listed.first { choose(flight.hex) } } catch { status.stringValue = error.localizedDescription }
+        } else if UserDefaults.standard.bool(forKey: "useSDRplay") {
+            source.selectItem(at: 3)
+            changeSource()
         } else if (UserDefaults.standard.object(forKey: "useOwnAntenna") as? Bool)
                     ?? (UserDefaults.standard.data(forKey: "antennaLogBookmark") != nil) {
             source.selectItem(at: 1)
@@ -259,7 +263,8 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     @objc func changeSource() {
         var url: URL?
         let browse = source.indexOfSelectedItem == 2
-        if source.indexOfSelectedItem != 0 {
+        let useSDRplay = source.indexOfSelectedItem == 3
+        if !useSDRplay && source.indexOfSelectedItem != 0 {
             let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Containers/de.roskosch.sdr-receiver/Data/Documents")
             var stale = false
             let saved = UserDefaults.standard.data(forKey: "antennaLogBookmark").flatMap {
@@ -279,7 +284,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
                 panel.accessoryView = path
                 panel.directoryURL = candidate.deletingLastPathComponent()
                 guard panel.runModal() == .OK, let chosen = panel.url else {
-                    source.selectItem(at: localURL == nil ? 0 : 1)
+                    source.selectItem(at: receiver != nil ? 3 : (localURL == nil ? 0 : 1))
                     return
                 }
                 url = chosen
@@ -289,13 +294,19 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
                 UserDefaults.standard.set(data, forKey: "antennaLogBookmark")
             }
         }
+        receiver?.stop()
+        receiver = nil
+        UserDefaults.standard.set(useSDRplay, forKey: "useSDRplay")
         closest.removeAll(); tracks.removeAll()
         UserDefaults.standard.set(url != nil, forKey: "useOwnAntenna")
         localURL = url
-        credit.isHidden = url != nil
+        credit.isHidden = url != nil || useSDRplay
         flights = []; fetched = nil; failure = nil; localPlanes.removeAll(); remainder.removeAll()
         localOffset = 0; updateFlights()
-        if let url {
+        if useSDRplay {
+            refresh.isEnabled = false
+            startReceiver()
+        } else if let url {
             if let file = try? FileHandle(forReadingFrom: url) {
                 localOffset = file.seekToEndOfFile(); file.closeFile()
             }
@@ -333,23 +344,48 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
                 }
                 let flight = Flight(hex:id,call:columns[1].isEmpty ? id : columns[1],registration:id,type:"ADS-B",coordinate:.init(latitude:coords[0],longitude:coords[1]),altitude:value(2).map{$0/0.3048},speed:value(3).map{$0/1.852},track:value(4),climb:nil,ground:false,seen:0)
                 let received = now.addingTimeInterval(-max(0,value(10) ?? 0))
-                if let previous = localPlanes[id], received < previous.1 { continue }
-                guard now.timeIntervalSince(received) < 600 else { continue }
-                if let previous = localPlanes[id], received.timeIntervalSince(previous.1) >= 600 {
-                    closest.removeValue(forKey: id)
-                }
-                if flight.km < (closest[id]?.km ?? .infinity) {
-                    closest[id] = (flight.km, received, flight.coordinate)
-                }
-                passages.record(flight, at:received)
-                localPlanes[id] = (flight,received)
-                if let last = tracks[id]?.last, last.1.latitude == coords[0], last.1.longitude == coords[1] {
-                    tracks[id]?.removeLast()
-                }
-                tracks[id, default: []].append((received,flight.coordinate))
+                recordLocal(flight, at: received, now: now)
             }
             failure = nil
         } catch { failure = "Cannot read log: " + error.localizedDescription }
+        updateLocal(now)
+        age.stringValue = "My antenna · " + url.lastPathComponent
+    }
+
+    func recordLocal(_ flight: Flight, at received: Date, now: Date) {
+        let id = flight.hex
+        if let previous = localPlanes[id], received < previous.1 { return }
+        guard now.timeIntervalSince(received) < 600 else { return }
+        if let previous = localPlanes[id], received.timeIntervalSince(previous.1) >= 600 {
+            closest.removeValue(forKey: id)
+        }
+        if flight.km < (closest[id]?.km ?? .infinity) {
+            closest[id] = (flight.km, received, flight.coordinate)
+        }
+        passages.record(flight, at:received)
+        localPlanes[id] = (flight,received)
+        if let last = tracks[id]?.last, last.1.latitude == flight.coordinate.latitude, last.1.longitude == flight.coordinate.longitude {
+            tracks[id]?.removeLast()
+        }
+        tracks[id, default: []].append((received,flight.coordinate))
+    }
+
+    func startReceiver() {
+        let radio = SDRplay()
+        receiver = radio
+        radio.onPosition = { [weak self] flight, date in
+            self?.recordLocal(flight, at: date, now: Date())
+        }
+        radio.start()
+        age.stringValue = radio.message
+        status.stringValue = "Waiting for new ADS-B positions…"
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        receiver?.stop()
+    }
+
+    func updateLocal(_ now: Date) {
         localPlanes = localPlanes.filter { now.timeIntervalSince($0.value.1) < 600 }
         closest = closest.filter { localPlanes[$0.key] != nil }
         tracks = tracks.compactMapValues { points in
@@ -358,11 +394,22 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         }
         flights = localPlanes.values.map { $0.0 }.sorted { $0.km < $1.km }
         fetched = now; updateFlights()
-        age.stringValue = "My antenna · " + url.lastPathComponent
         if flights.isEmpty && failure == nil { status.stringValue = "Waiting for new ADS-B positions…" }
     }
     @objc func requestRefresh() { fetch() }
     func tick() {
+        if let radio = receiver {
+            let now = Date()
+            if radio.check(now) {
+                startReceiver()
+                return
+            }
+            updateLocal(now)
+            let recent = radio.lastReport.map { " · \(max(0,Int(now.timeIntervalSince($0)))) s ago" } ?? ""
+            age.stringValue = "\(radio.message)\n\(radio.count) ADS-B messages\(recent)"
+            if CommandLine.arguments.contains("--diagnostics") { writeDiagnostics() }
+            return
+        }
         if localURL != nil { pollLocal(); return }
         let now = Date()
         if let date = fetched {
@@ -389,14 +436,14 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         } catch { NSLog("Could not save cache: %@",error.localizedDescription) }
     }
     func fetch() {
-        guard localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
+        guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.20 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.21 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
-                guard self.localURL == nil else { return }
+                guard self.receiver == nil, self.localURL == nil else { return }
                 if let error = error { self.failure = "Connection failed: \(error.localizedDescription)" }
                 else if let response = response as? HTTPURLResponse, response.statusCode == 200, let data = data {
                     do { self.flights = try parse(data); self.fetched = Date(); self.cachedData = data; self.failure = nil; self.updateFlights() } catch { self.failure = error.localizedDescription }
@@ -547,8 +594,8 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         let renderer = MKPolylineRenderer(overlay:overlay); if overlay !== ray { renderer.strokeColor = .systemTeal; renderer.lineWidth = 3; return renderer }; renderer.strokeColor = NSColor.systemYellow.withAlphaComponent(0.65); renderer.lineWidth = 2; renderer.lineDashPattern = [5,5]; return renderer
     }
     func writeDiagnostics() {
-        let report: [String:Any] = ["count":flights.count,"listed":listed.count,"selected":selection ?? "", "homeLat":home.latitude,"homeLon":home.longitude,"status":status.stringValue,"fetched":fetched?.timeIntervalSince1970 ?? 0,"detail":detail.stringValue]
-        if let data = try? JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]) { try? data.write(to:URL(fileURLWithPath:"/tmp/planes-near-home-diagnostics.json")) }
+        let report: [String:Any] = ["messages":receiver?.count ?? 0,"reception":age.stringValue,"count":flights.count,"listed":listed.count,"selected":selection ?? "", "status":status.stringValue,"fetched":fetched?.timeIntervalSince1970 ?? 0,"detail":detail.stringValue]
+        if let data = try? JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]) { try? data.write(to:FileManager.default.temporaryDirectory.appendingPathComponent("planes-near-home-diagnostics.json"), options: .atomic) }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
