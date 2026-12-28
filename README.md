@@ -8,6 +8,8 @@ See which aircraft are passing nearby on a Mac. Select a plane to see its direct
 
 *In this recording, DAL46 was 2.8 km southwest of the orange home marker at Schiphol. Select any aircraft to see its distance, altitude, speed and direction.*
 
+[Read how I use Planes Near Home with my Icom IC-R8600 on the Kostverlorenvaart blog](https://kostverlorenvaart.blogspot.com/2026/12/planes-near-home.html).
+
 ## Getting started
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
@@ -23,7 +25,7 @@ Internet mode requests a 35 nautical mile area from [adsb.lol](https://www.adsb.
 
 ## Using your own antenna
 
-With an Icom IC-R8600 connected over USB, select ANT 1 in SDR-Receiver and enable ADS-B reception at 1090 MHz. Switch on RX and LOG. Save the CSV inside SDR-Receiver’s Documents folder so it can also create the UAT companion file.
+With an Icom IC-R8600 connected over USB, select ANT 1 in [SDR-Receiver](https://ham-radio-apps.com/sdr-receiver/) and enable ADS-B reception at 1090 MHz. Switch on RX and LOG. Save the CSV inside SDR-Receiver’s Documents folder so it can also create the UAT companion file. See the [SDR-Receiver manual](https://documents.roskosch.de/sdr-receiver/) for setup instructions.
 
     ~/Library/Containers/de.roskosch.sdr-receiver/Data/Documents/
 
