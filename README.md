@@ -4,6 +4,10 @@ See which aircraft are passing nearby on a Mac. Select a plane to see its direct
 
 **[Download Planes Near Home 1.20 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.20/Planes-Near-Home-1.20.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
+<a href="screenshots/map.png"><img src="screenshots/map.png" width="1000" alt="DAL46 selected in yellow on a map of Schiphol, with flight details and nearby aircraft on the right"></a>
+
+*In this recording, DAL46 was 2.8 km southwest of the orange home marker at Schiphol. Select any aircraft to see its distance, altitude, speed and direction.*
+
 ## Getting started
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
@@ -13,6 +17,10 @@ See which aircraft are passing nearby on a Mac. Select a plane to see its direct
 
 Internet mode requests a 35 nautical mile area from [adsb.lol](https://www.adsb.lol/) about every three minutes. Coverage varies and positions can be delayed. For hobby use only.
 
+<a href="screenshots/location.png"><img src="screenshots/location.png" width="380" alt="Home location dialog with latitude 52.31 and longitude 4.77"></a>
+
+*Choose a reference point for all distances. These example coordinates place the orange house at Schiphol Airport.*
+
 ## Using your own antenna
 
 With an Icom IC-R8600 connected over USB, select ANT 1 in SDR-Receiver and enable ADS-B reception at 1090 MHz. Switch on RX and LOG. Save the CSV inside SDR-Receiver’s Documents folder so it can also create the UAT companion file.
@@ -21,7 +29,11 @@ With an Icom IC-R8600 connected over USB, select ANT 1 in SDR-Receiver and enabl
 
 Choose **My antenna**. The app remembers your source, looks for the newest compatible log on startup, skips UAT files and waits for new positions. Use **Choose another antenna log** to select a file manually.
 
-The turquoise line shows received positions. The pink dot marks the closest measured approach with its time. **Passages** lists saved antenna observations. Click once to see a track or twice for flight information. A gap of ten minutes starts a new pass.
+**Passages** lists saved antenna observations. Click once to see a track or twice for flight information. A gap of ten minutes starts a new pass.
+
+<a href="screenshots/passage.png"><img src="screenshots/passage.png" width="720" alt="Saved track of VLG54VK in turquoise, with a pink dot east of the orange home marker"></a>
+
+*The turquoise line connects the positions received from VLG54VK. The pink dot marks its closest recorded position to the example home at Schiphol, 4,168 metres away at 11:13:31.*
 
 ## Optional voice receiver
 
