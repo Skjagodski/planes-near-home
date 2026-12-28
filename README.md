@@ -56,6 +56,10 @@ I connected the Diamond D220R to the SDRplay and plugged both receivers into the
 
 *On the left, the antenna I use with the Icom to listen to Schiphol. On the right, the Diamond D220R connected to the SDRplay RSP1B for ADS-B.*
 
+<a href="screenshots/amsterdam-rsp1b.png"><img src="screenshots/amsterdam-rsp1b.png" width="1000" alt="Turquoise flight tracks around Amsterdam and Schiphol in Planes Near Home 1.21, with the home location hidden"></a>
+
+*There’s so much more movement on the map now. Here the RSP1B has picked up 15,610 ADS-B messages and the app lists 30 aircraft. The turquoise lines connect the positions I’ve received from each plane.*
+
 ### Identifying the Diamond D220R
 
 The antenna I use with the Icom has no make or model number on it. The one on the right in the photograph below is the Diamond D220R. It works perfectly with my SDRplay.
@@ -83,6 +87,10 @@ Choose **My antenna**. The app remembers your source, looks for the newest compa
 *The turquoise line connects the positions received from VLG54VK. The pink dot marks its closest recorded position to the example home at Schiphol, 4,168 metres away at 11:13:31.*
 
 ## Optional voice receiver
+
+<a href="screenshots/icom-ic-r8600.jpg"><img src="screenshots/icom-ic-r8600.jpg" width="800" alt="Icom IC-R8600 between two Realistic speakers, with USB mode on the display"></a>
+
+*My Icom IC-R8600 between the two speakers. The display shows USB in this photo. To listen to the pilots and controllers at Schiphol, I recall an AM memory in SDR-Receiver while the SDRplay keeps tracking aircraft.*
 
 When using the Icom for ADS-B, switch its ADS-B RX off before listening to voice. A separate RSP1B can keep receiving positions. Recall an airband memory in SDR-Receiver (AM, 6 kHz, fast AGC, squelch off). Enable the local Hamlib server with Read and tune permission, normally on port 4532. Open **Radio** and use **Test connection** to read the current settings.
 
