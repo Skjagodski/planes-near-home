@@ -227,9 +227,15 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         menu.addItem(appItem)
 
         let help = NSMenu(title: "Help")
-        let guide = help.addItem(withTitle: "Planes Near Home User Guide (PDF)…",
-                                 action: #selector(openUserGuide), keyEquivalent: "?")
-        guide.target = self
+        for (title, resource, shortcut) in [
+            ("English User Guide (PDF)…", "UserGuide", "?"),
+            ("Nederlandse opstartkaart (PDF)…", "Opstartkaart", "")
+        ] {
+            let item = help.addItem(withTitle: title, action: #selector(openUserGuide(_:)),
+                                    keyEquivalent: shortcut)
+            item.target = self
+            item.representedObject = resource
+        }
         let helpItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
         helpItem.submenu = help
         menu.addItem(helpItem)
@@ -237,8 +243,9 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         NSApp.helpMenu = help
     }
 
-    @objc private func openUserGuide() {
-        guard let url = Bundle.main.url(forResource: "UserGuide", withExtension: "pdf"),
+    @objc private func openUserGuide(_ sender: NSMenuItem) {
+        guard let resource = sender.representedObject as? String,
+              let url = Bundle.main.url(forResource: resource, withExtension: "pdf"),
               NSWorkspace.shared.open(url) else {
             let alert = NSAlert()
             alert.messageText = "Could not open the user guide."
@@ -467,7 +474,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.21.3 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.21.4 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
