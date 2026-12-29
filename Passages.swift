@@ -32,42 +32,99 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     private var window: NSWindow?
     private var lastRefresh = Date.distantPast
     private var failure: String?
-    override init() {
+    private var ready = false
+    private var scheduled = false
+    private var delay = 0.25
+    private var skipped = 0
+    private var pending: ArraySlice<(flight: Flight, stamp: Double, meters: Double)> = []
+
+    init(folder: URL = support) {
         super.init()
         do {
-            let folder = support
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            guard sqlite3_open(folder.appendingPathComponent("Passages.sqlite").path, &db) == SQLITE_OK else { throw NSError(domain:"Passages", code:1) }
-            try run("CREATE TABLE IF NOT EXISTS passages (hex TEXT, call TEXT, meters INTEGER, nearest REAL, last REAL, PRIMARY KEY(hex,nearest))")
-            try run("CREATE INDEX IF NOT EXISTS recent ON passages(hex,last)")
-            try run("PRAGMA foreign_keys=ON")
-            try run("CREATE TABLE IF NOT EXISTS helicopter_passes (hex TEXT, nearest REAL, PRIMARY KEY(hex,nearest), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE ON DELETE CASCADE)")
-            try run("CREATE TABLE IF NOT EXISTS track_points (hex TEXT, nearest REAL, stamp REAL, lat REAL, lon REAL, PRIMARY KEY(hex,nearest,stamp,lat,lon), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE)")
+            guard sqlite3_open(folder.appendingPathComponent("Passages.sqlite").path, &db) == SQLITE_OK else {
+                throw NSError(domain:"Passages", code:1)
+            }
+            flush()
         } catch { failure = "Save failed: " + error.localizedDescription }
     }
+    deinit { sqlite3_close(db) }
+
+    private func prepareSchema() throws {
+        try run("CREATE TABLE IF NOT EXISTS passages (hex TEXT, call TEXT, meters INTEGER, nearest REAL, last REAL, PRIMARY KEY(hex,nearest))")
+        try run("CREATE INDEX IF NOT EXISTS recent ON passages(hex,last)")
+        try run("PRAGMA foreign_keys=ON")
+        try run("CREATE TABLE IF NOT EXISTS helicopter_passes (hex TEXT, nearest REAL, PRIMARY KEY(hex,nearest), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE ON DELETE CASCADE)")
+        try run("CREATE TABLE IF NOT EXISTS track_points (hex TEXT, nearest REAL, stamp REAL, lat REAL, lon REAL, PRIMARY KEY(hex,nearest,stamp,lat,lon), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE)")
+        ready = true
+    }
     private func run(_ sql: String) throws {
-        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
-            throw NSError(domain:"Passages",code:2,userInfo:[NSLocalizedDescriptionKey:String(cString:sqlite3_errmsg(db))])
+        let result = sqlite3_exec(db, sql, nil, nil, nil)
+        guard result == SQLITE_OK else {
+            throw NSError(domain:"Passages",code:Int(result & 0xff),userInfo:[NSLocalizedDescriptionKey:String(cString:sqlite3_errmsg(db))])
         }
     }
+    private var notice: String? {
+        if let failure = failure { return failure }
+        let loss = skipped > 0 ? " · \(skipped) positions skipped" : ""
+        if scheduled { return "Passages · Retrying save · \(pending.count) pending" + loss }
+        return skipped > 0 ? "Passages" + loss : nil
+    }
     func record(_ f: Flight, at date: Date) {
-        guard failure == nil else { return }
-        let hex = f.hex.uppercased()
-        guard hex.count == 6, hex.allSatisfy({ $0.isHexDigit }) else { return }
-        let call = f.call.replacingOccurrences(of:"'",with:"''")
-        let t = date.timeIntervalSince1970, meters = f.km * 1000
-        let recent = "hex='\(hex)' AND last >= \(t-599.999) AND last <= \(t)"
+        guard failure == nil, f.hex.count == 6, f.hex.allSatisfy({ $0.isHexDigit }) else { return }
+        if pending.count < 20_000 {
+            pending.append((f, date.timeIntervalSince1970, f.km * 1000))
+        } else {
+            skipped += 1
+        }
+        if !scheduled { flush() }
+    }
+    private func resume(after seconds: Double) {
+        scheduled = true
+        window?.title = notice ?? "Passages"
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            self?.scheduled = false
+            self?.flush()
+        }
+    }
+    // Only the main queue touches the connection. Never wait for a lock on the UI thread.
+    private func flush() {
+        let recovering = delay > 0.25
         do {
-            try run("BEGIN IMMEDIATE")
-            try run("INSERT INTO passages SELECT '\(hex)','\(call)',\(meters),\(t),\(t) WHERE NOT EXISTS (SELECT 1 FROM passages WHERE \(recent))")
-            try run("UPDATE passages SET nearest=CASE WHEN meters>\(meters) THEN \(t) ELSE nearest END, meters=min(meters,\(meters)), last=\(t), call=CASE WHEN '\(call)'='\(hex)' THEN call ELSE '\(call)' END WHERE \(recent)")
-            try run("INSERT OR IGNORE INTO track_points SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude) FROM passages WHERE \(recent)")
-            if f.isHelicopter {
-                try run("INSERT OR IGNORE INTO helicopter_passes SELECT hex,nearest FROM passages WHERE \(recent)")
+            if !ready { try prepareSchema() }
+            if !pending.isEmpty {
+                let batch = pending.prefix(64)
+                try run("BEGIN IMMEDIATE")
+                for point in batch { try write(point.flight, point.stamp, point.meters) }
+                try run("COMMIT")
+                pending.removeFirst(batch.count)
+                if pending.isEmpty { pending = [] }
             }
-            try run("COMMIT")
-            if window?.isVisible == true, Date().timeIntervalSince(lastRefresh) >= 1 { reload() }
-        } catch { try? run("ROLLBACK"); failure = error.localizedDescription }
+            if !pending.isEmpty { resume(after: 0.01); return }
+            delay = 0.25
+            if window?.isVisible == true, recovering || Date().timeIntervalSince(lastRefresh) >= 1 { reload() }
+        } catch let error as NSError {
+            // A reader can block COMMIT even when BEGIN IMMEDIATE succeeded.
+            if sqlite3_get_autocommit(db) == 0 { try? run("ROLLBACK") }
+            if error.domain == "Passages", error.code == Int(SQLITE_BUSY) || error.code == Int(SQLITE_LOCKED) {
+                resume(after: delay)
+                delay = min(2, delay * 2)
+            } else {
+                failure = "Save failed: " + error.localizedDescription
+                window?.title = failure ?? "Save failed"
+            }
+        }
+    }
+    private func write(_ f: Flight, _ t: Double, _ meters: Double) throws {
+        let hex = f.hex.uppercased()
+        let call = f.call.replacingOccurrences(of:"'",with:"''")
+        let recent = "hex='\(hex)' AND last >= \(t-599.999) AND last <= \(t)"
+        try run("INSERT INTO passages SELECT '\(hex)','\(call)',\(meters),\(t),\(t) WHERE NOT EXISTS (SELECT 1 FROM passages WHERE \(recent))")
+        try run("UPDATE passages SET nearest=CASE WHEN meters>\(meters) THEN \(t) ELSE nearest END, meters=min(meters,\(meters)), last=\(t), call=CASE WHEN '\(call)'='\(hex)' THEN call ELSE '\(call)' END WHERE \(recent)")
+        try run("INSERT OR IGNORE INTO track_points SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude) FROM passages WHERE \(recent)")
+        if f.isHelicopter {
+            try run("INSERT OR IGNORE INTO helicopter_passes SELECT hex,nearest FROM passages WHERE \(recent)")
+        }
     }
     private func reload() {
         lastRefresh = Date()
@@ -99,7 +156,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
             caption.stringValue = rows.isEmpty && !query.isEmpty ? "No matching passages." : "Select a pass to view its track."
         }
         let status = allRows.isEmpty ? "waiting for antenna data" : "\(rows.count) of \(allRows.count) · closest first · double-click for flight info"
-        window?.title = failure ?? "Passages · " + status
+        window?.title = notice ?? "Passages · " + status
     }
     @objc func show() {
         if window == nil {
@@ -226,7 +283,7 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
     let hlp = Rotorcraft.isHLP(hex, flight?.registration ?? "")
     let service = Rotorcraft.lifeliner(call)
     let helicopter = hlp || service != nil || flight?.isHelicopter == true || passage?.helicopter == true
-    let agent = "PlanesNearHome/1.24 (+https://github.com/Skjagodski/planes-near-home)"
+    let agent = "PlanesNearHome/1.24.1 (+https://github.com/Skjagodski/planes-near-home)"
     func requestFor(_ url: URL) -> URLRequest {
         var request = URLRequest(url:url,timeoutInterval:8)
         request.setValue(agent,forHTTPHeaderField:"User-Agent")
