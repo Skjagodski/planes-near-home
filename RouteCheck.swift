@@ -1,0 +1,97 @@
+import Foundation
+import CoreLocation
+
+struct RouteCheck {
+    typealias Point = (Date, CLLocationCoordinate2D)
+    let position: CLLocationCoordinate2D
+    let course: Double
+    let observed: Date
+
+    static func bearing(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
+        let rad = Double.pi / 180
+        let x = a.latitude * rad, y = b.latitude * rad, d = (b.longitude-a.longitude) * rad
+        let angle = atan2(sin(d)*cos(y), cos(x)*sin(y)-sin(x)*cos(y)*cos(d))
+        return (angle/rad + 360).truncatingRemainder(dividingBy:360)
+    }
+
+    // Use up to one minute of recent movement when no ADS-B track is available.
+    static func from(_ points: [Point]) -> RouteCheck? {
+        guard let (time,end) = points.last else { return nil }
+        let here = CLLocation(latitude:end.latitude,longitude:end.longitude)
+        for (start,coord) in points {
+            let elapsed = time.timeIntervalSince(start)
+            guard elapsed >= 2, elapsed <= 60 else { continue }
+            let distance = here.distance(from:CLLocation(latitude:coord.latitude,longitude:coord.longitude))
+            if distance >= 300 && distance/elapsed < 400 {
+                return RouteCheck(position:end,course:bearing(coord,end),observed:time)
+            }
+        }
+        return nil
+    }
+
+    func warning(destination: [String:Any]) -> String? {
+        guard let lat = destination["latitude"] as? Double, let lon = destination["longitude"] as? Double,
+              (-90...90).contains(lat), (-180...180).contains(lon), (0...360).contains(course),
+              CLLocation(latitude:lat,longitude:lon).distance(from:CLLocation(latitude:position.latitude,longitude:position.longitude)) >= 50000 else { return nil }
+        let direct = Self.bearing(position,.init(latitude:lat,longitude:lon))
+        let diff = abs(direct-course)
+        guard min(diff,360-diff) >= 75 else { return nil }
+        return String(format:"⚠ Check route · track %03d° · to listed destination %03d°",Int(course.rounded())%360,Int(direct.rounded())%360)
+    }
+
+    // Read the public flight page's structured schedule. A callsign may be reused.
+    func alternative(_ data: Data, call: String, registration: String?) -> String? {
+        guard let html = String(data:data,encoding:.utf8),
+              let header = html.components(separatedBy:"<section data-part=\"number-header\">").dropFirst().first?.components(separatedBy:"</section>").first,
+              header.contains("<dd>" + call + "</dd>") else { return nil }
+        if let registration, registration != "Unknown",
+           let field = header.components(separatedBy:"<dt>Aircraft</dt><dd>").dropFirst().first?.components(separatedBy:"</dd>").first,
+           field.contains(" · "), !field.hasSuffix(" · " + registration) { return nil }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        func date(_ value: Any?) -> Date? {
+            guard let s = value as? String else { return nil }
+            return iso.date(from:s) ?? plain.date(from:s)
+        }
+        for block in html.components(separatedBy:"<script type=\"application/ld+json\">").dropFirst() {
+            guard let json = block.components(separatedBy:"</script>").first,
+                  let object = try? JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any],
+                  let graph = object["@graph"] as? [[String:Any]],
+                  let flight = graph.first(where: { $0["@type"] as? String == "Flight" }),
+                  let number = flight["flightNumber"] as? String,
+                  let start = date(flight["departureTime"]), let end = date(flight["arrivalTime"]),
+                  end > start, observed >= start.addingTimeInterval(-3600), observed <= end.addingTimeInterval(3*3600),
+                  let origin = flight["departureAirport"] as? [String:Any],
+                  let destination = flight["arrivalAirport"] as? [String:Any],
+                  let a = origin["iataCode"] as? String, let b = destination["iataCode"] as? String,
+                  a.count == 3, b.count == 3 else { continue }
+            let names = [origin,destination].compactMap { $0["name"] as? String }
+            let airports = names.count == 2 ? "\n" + names.joined(separator:" → ") : ""
+            return "map.flights · " + number + " · " + a + " → " + b + airports
+        }
+        return nil
+    }
+
+    static func lookup(_ observation: RouteCheck?, call: String, response: [String:Any]?,
+                       agent: String, completion: @escaping (String?) -> Void) {
+        guard let observation, let route = response?["flightroute"] as? [String:Any],
+              let destination = route["destination"] as? [String:Any],
+              let warning = observation.warning(destination:destination) else { completion(nil); return }
+        let unavailable = warning + "\nmap.flights · no matching flight available. Route uncertain."
+        guard (2...8).contains(call.count), call.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              let url = URL(string:"https://map.flights/" + call.lowercased()) else { completion(unavailable); return }
+        var request = URLRequest(url:url,timeoutInterval:6)
+        request.setValue(agent,forHTTPHeaderField:"User-Agent")
+        request.setValue("en",forHTTPHeaderField:"Accept-Language")
+        let registration = (response?["aircraft"] as? [String:Any])?["registration"] as? String
+        URLSession.shared.dataTask(with:request) { data, reply, _ in
+            guard (reply as? HTTPURLResponse)?.statusCode == 200,
+                  reply?.url?.host == "map.flights", let data,
+                  let result = observation.alternative(data,call:call,registration:registration) else {
+                completion(unavailable); return
+            }
+            completion(warning + "\n" + result + "\nScheduled routes may differ from the actual flight.")
+        }.resume()
+    }
+}

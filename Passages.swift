@@ -205,15 +205,28 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     }
     @objc private func lookup() {
         guard rows.indices.contains(table.clickedRow) else { return }
-        let p = rows[table.clickedRow]; flightInfo(hex:p.hex,call:p.call,passage:p)
+        let p = rows[table.clickedRow]
+        var points = [RouteCheck.Point]()
+        var stmt: OpaquePointer?
+        let sql = "SELECT stamp,lat,lon FROM track_points WHERE hex=? AND nearest=? ORDER BY stamp DESC LIMIT 512"
+        if sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK {
+            sqlite3_bind_text(stmt,1,(p.hex as NSString).utf8String,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self))
+            sqlite3_bind_double(stmt,2,p.time.timeIntervalSince1970)
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                points.append((Date(timeIntervalSince1970:sqlite3_column_double(stmt,0)),
+                               .init(latitude:sqlite3_column_double(stmt,1),longitude:sqlite3_column_double(stmt,2))))
+            }
+        }
+        sqlite3_finalize(stmt)
+        flightInfo(hex:p.hex,call:p.call,passage:p,observation:RouteCheck.from(points.reversed()))
     }
 }
 
-func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = nil) {
+func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = nil,observation:RouteCheck? = nil) {
     let hlp = Rotorcraft.isHLP(hex, flight?.registration ?? "")
     let service = Rotorcraft.lifeliner(call)
     let helicopter = hlp || service != nil || flight?.isHelicopter == true || passage?.helicopter == true
-    let agent = "PlanesNearHome/1.22.2 (+https://github.com/Skjagodski/planes-near-home)"
+    let agent = "PlanesNearHome/1.23 (+https://github.com/Skjagodski/planes-near-home)"
     func requestFor(_ url: URL) -> URLRequest {
         var request = URLRequest(url:url,timeoutInterval:8)
         request.setValue(agent,forHTTPHeaderField:"User-Agent")
@@ -223,10 +236,8 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
     url.path += "/" + hex
     if call.uppercased() != hex.uppercased() { url.queryItems = [URLQueryItem(name:"callsign",value:call)] }
     guard let address = url.url else { return }
-    func details(_ data: Data?, _ error: Error?) {
+    func details(_ response: [String:Any]?, _ error: Error?, check: String? = nil) {
         var lines = [String]()
-        let json = data.flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] }
-        let response = json?["response"] as? [String:Any]
         if let service { lines.append(service + " · Air ambulance") }
         if hlp {
             lines += ["Airbus H135 · PH-HLP", "ANWB Medical Air Assistance"]
@@ -259,9 +270,9 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
         }
         let message = lines.isEmpty ? (error?.localizedDescription ?? "No aircraft details found on adsbdb.") : lines.joined(separator:"\n")
         let aircraft = response?["aircraft"] as? [String:Any]
-        let source = hlp ? "Aircraft identified by Planes Near Home" :
+        let source = check.map { "adsbdb · scheduled route above\n" + $0 } ?? (hlp ? "Aircraft identified by Planes Near Home" :
             (routeInfo != nil && !helicopter ? "Source: adsbdb · scheduled route only. Live status may vary." :
-             (aircraft != nil ? "Source: adsbdb" : ""))
+             (aircraft != nil ? "Source: adsbdb" : "")))
         let photoURL = (aircraft?["url_photo"] as? String).flatMap(URL.init(string:))
         func present(_ photo: Data?, credit: String? = nil, page: URL? = nil) {
             DispatchQueue.main.async {
@@ -318,6 +329,10 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
     }
     if hlp { details(nil,nil); return }
     URLSession.shared.dataTask(with:requestFor(address)) { data, _, error in
-        details(data,error)
+        let json = data.flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] }
+        let response = json?["response"] as? [String:Any]
+        RouteCheck.lookup(helicopter ? nil : observation,call:call.uppercased(),response:response,agent:agent) { check in
+            details(response,error,check:check)
+        }
     }.resume()
 }
