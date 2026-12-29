@@ -226,7 +226,7 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
     let hlp = Rotorcraft.isHLP(hex, flight?.registration ?? "")
     let service = Rotorcraft.lifeliner(call)
     let helicopter = hlp || service != nil || flight?.isHelicopter == true || passage?.helicopter == true
-    let agent = "PlanesNearHome/1.23.1 (+https://github.com/Skjagodski/planes-near-home)"
+    let agent = "PlanesNearHome/1.24 (+https://github.com/Skjagodski/planes-near-home)"
     func requestFor(_ url: URL) -> URLRequest {
         var request = URLRequest(url:url,timeoutInterval:8)
         request.setValue(agent,forHTTPHeaderField:"User-Agent")
@@ -236,7 +236,7 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
     url.path += "/" + hex
     if call.uppercased() != hex.uppercased() { url.queryItems = [URLQueryItem(name:"callsign",value:call)] }
     guard let address = url.url else { return }
-    func details(_ response: [String:Any]?, _ error: Error?, check: String? = nil) {
+    func details(_ response: [String:Any]?, _ error: Error?, check: RouteCheck.Warning? = nil) {
         var lines = [String]()
         if let service { lines.append(service + " · Air ambulance") }
         if hlp {
@@ -270,7 +270,7 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
         }
         let message = lines.isEmpty ? (error?.localizedDescription ?? "No aircraft details found on adsbdb.") : lines.joined(separator:"\n")
         let aircraft = response?["aircraft"] as? [String:Any]
-        let source = check.map { "adsbdb · scheduled route above\n" + $0 } ?? (hlp ? "Aircraft identified by Planes Near Home" :
+        let source = check.map { "⚠ Check route · adsbdb schedule above\n" + $0.note } ?? (hlp ? "Aircraft identified by Planes Near Home" :
             (routeInfo != nil && !helicopter ? "Source: adsbdb · scheduled route only. Live status may vary." :
              (aircraft != nil ? "Source: adsbdb" : "")))
         let photoURL = (aircraft?["url_photo"] as? String).flatMap(URL.init(string:))
@@ -279,15 +279,21 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
                 let alert = NSAlert()
                 alert.messageText = "\(call) · \(hex)"
                 alert.informativeText = message + (source.isEmpty ? "" : "\n\n" + source)
+                var imageView: NSImageView?
                 if let photo, let image = NSImage(data: photo), image.isValid {
                     let view = NSImageView(frame:NSRect(x:0,y:0,width:350,height:210))
                     view.image = image
                     view.imageScaling = .scaleProportionallyUpOrDown
                     view.setAccessibilityLabel("Aircraft photo " + (hlp ? "PH-HLP" : (aircraft?["registration"] as? String ?? hex)))
-                    alert.accessoryView = view
+                    imageView = view
                     alert.informativeText += "\nPhoto: " + (credit ?? photoURL?.host ?? "adsbdb")
                 } else if aircraft != nil || helicopter {
                     alert.informativeText += "\nNo aircraft photo available."
+                }
+                if let check {
+                    alert.accessoryView = RouteCompass(check,photo:imageView)
+                } else {
+                    alert.accessoryView = imageView
                 }
                 alert.addButton(withTitle:"OK")
                 if page != nil { alert.addButton(withTitle:"Open photo page") }

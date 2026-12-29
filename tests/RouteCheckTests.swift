@@ -23,6 +23,17 @@ import CoreLocation
         let route = ["destination":["latitude":52.35139,"longitude":13.49389]]
         let response: [String:Any] = ["aircraft":["registration":"F-GKXZ"],"flightroute":route]
         precondition(test.warning(destination:route["destination"]!) != nil)
+        let berlin: [String:Any] = ["latitude":52.35139,"longitude":13.49389,"iata_code":"BER"]
+        let warning = check(201).warning(destination:berlin)!
+        precondition(warning.trackText == "201°" && warning.bearingText == "084°")
+        precondition(warning.deltaText == "117°" && warning.airport == "BER")
+        precondition(check(270).warning(destination:north)?.deltaText == "90°")
+        precondition(check(286).warning(destination:north) == nil)
+        var fallback = false
+        RouteCheck.lookup(check(201),call:"?",response:response,agent:"test") { result in
+            fallback = result?.deltaText == "117°" && result?.note.contains("uncertain") == true
+        }
+        precondition(fallback)
         let sample = """
         <section data-part="number-header"><dd>AFR23QF</dd><dt>Aircraft</dt><dd>A320 · F-GKXZ</dd></section>
         <script type="application/ld+json">{"@graph":[{"@type":"Flight","flightNumber":"AF1525","departureAirport":{"iataCode":"RVN"},"arrivalAirport":{"iataCode":"CDG"},"departureTime":"2026-12-29T14:05:00.000Z","arrivalTime":"2026-12-29T17:55:00.000Z"}]}</script>
@@ -43,7 +54,7 @@ import CoreLocation
         if CommandLine.arguments.contains("--online") {
             let done = DispatchSemaphore(value:0)
             RouteCheck.lookup(test,call:"AFR23QF",response:response,agent:"PlanesNearHome/1.23 (+https://github.com/Skjagodski/planes-near-home)") {
-                print($0 ?? "No check")
+                print($0.map { $0.summary + "\n" + $0.note } ?? "No check")
                 done.signal()
             }
             precondition(done.wait(timeout:.now()+20) == .success)

@@ -29,14 +29,33 @@ struct RouteCheck {
         return nil
     }
 
-    func warning(destination: [String:Any]) -> String? {
+    struct Warning {
+        let track: Double, bearing: Double, airport: String
+        var note = ""
+        var trackText: String { String(format:"%03d°",Int(track.rounded())%360) }
+        var bearingText: String { String(format:"%03d°",Int(bearing.rounded())%360) }
+        var deltaText: String {
+            let d = abs(track-bearing)
+            return String(format:"%.0f°",min(d,360-d))
+        }
+        var summary: String { "Track " + trackText + " · to " + airport + " " + bearingText + " · difference " + deltaText }
+        func adding(_ text:String) -> Warning {
+            var result = self
+            result.note = text
+            return result
+        }
+    }
+
+    func warning(destination: [String:Any]) -> Warning? {
         guard let lat = destination["latitude"] as? Double, let lon = destination["longitude"] as? Double,
               (-90...90).contains(lat), (-180...180).contains(lon), (0...360).contains(course),
               CLLocation(latitude:lat,longitude:lon).distance(from:CLLocation(latitude:position.latitude,longitude:position.longitude)) >= 50000 else { return nil }
         let direct = Self.bearing(position,.init(latitude:lat,longitude:lon))
         let diff = abs(direct-course)
         guard min(diff,360-diff) >= 75 else { return nil }
-        return String(format:"⚠ Check route · track %03d° · to listed destination %03d°",Int(course.rounded())%360,Int(direct.rounded())%360)
+        let code = ["iata_code","icao_code"].compactMap { destination[$0] as? String }
+            .first { (3...4).contains($0.count) && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }
+        return Warning(track:course,bearing:direct,airport:code ?? "airport")
     }
 
     // Read the public flight page's structured schedule. A callsign may be reused.
@@ -74,11 +93,11 @@ struct RouteCheck {
     }
 
     static func lookup(_ observation: RouteCheck?, call: String, response: [String:Any]?,
-                       agent: String, completion: @escaping (String?) -> Void) {
+                       agent: String, completion: @escaping (Warning?) -> Void) {
         guard let observation, let route = response?["flightroute"] as? [String:Any],
               let destination = route["destination"] as? [String:Any],
               let warning = observation.warning(destination:destination) else { completion(nil); return }
-        let unavailable = warning + "\nmap.flights · no matching flight available. Route uncertain."
+        let unavailable = warning.adding("map.flights · no matching flight available. Route uncertain.")
         guard (2...8).contains(call.count), call.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
               let url = URL(string:"https://map.flights/" + call.lowercased()) else { completion(unavailable); return }
         var request = URLRequest(url:url,timeoutInterval:6)
@@ -91,7 +110,7 @@ struct RouteCheck {
                   let result = observation.alternative(data,call:call,registration:registration) else {
                 completion(unavailable); return
             }
-            completion(warning + "\n" + result + "\nScheduled routes may differ from the actual flight.")
+            completion(warning.adding(result + "\nScheduled routes may differ from the actual flight."))
         }.resume()
     }
 }

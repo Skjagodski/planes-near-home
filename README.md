@@ -2,7 +2,7 @@
 
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
-**[Download Planes Near Home 1.23.1 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.23.1/Planes-Near-Home-1.23.1.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.24 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.24/Planes-Near-Home-1.24.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 5 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.23.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 5 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.23.pdf)**
 
@@ -16,7 +16,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 ## Getting started
 
-Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.23.1 includes both five-page guides for offline use. Page 4 shows how to recognise helicopters and find PH-HLP in **Passages…**. Page 5 uses AFR23QF to explain the **Check route** warning and the 117° difference between the observed track and the bearing to Berlin.
+Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.24 includes both five-page guides for offline use. Page 4 shows how to recognise helicopters and find PH-HLP in **Passages…**. Page 5 uses AFR23QF to explain the **Check route** warning and the 117° difference between the observed track and the bearing to Berlin.
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
@@ -49,11 +49,15 @@ Select a plane on the map or in **Nearest aircraft**, then click **Flight info�
 
 In version 1.23, **Flight info…** compares the aircraft’s ground track with the direct bearing to the destination listed by adsbdb. If they differ by at least 75° and the airport is at least 50 km away, the app checks [map.flights](https://map.flights/) by callsign. For saved passages it uses the last minute of recorded movement. A warning stays visible even if no matching schedule is available. Turns and diversions can also cause a mismatch.
 
+**New in 1.24.** When **Check route** appears, **Flight info…** now draws a compass for that flight. The solid green arrow shows the measured ground track. The dashed orange arrow points to the original destination listed by adsbdb, even when map.flights suggests another route. The angle between them appears under **Difference**. The compass works for live flights and saved **Passages…**, with or without a photo or a matching second route.
+
 For example, on 29 December 2026, AFR23QF was tracking 201° over the Netherlands. The adsbdb listing showed Paris to Berlin, but Berlin was at 084°. **Check route** flagged the difference and [map.flights](https://map.flights/af1525) listed AF1525 from Rovaniemi to Paris for the same callsign and aircraft (F-GKXZ). The track supported the second route. It could not prove the destination on its own.
 
 <a href="screenshots/afr23qf-compass.png"><img src="screenshots/afr23qf-compass.png" width="640" alt="AFR23QF tracked south-southwest at 201°. Berlin lay almost due east at 084°, a difference of 117°."></a>
 
 *The green arrow shows the recorded ground track of AFR23QF. The orange arrow points towards Berlin.*
+
+Why does **Passages…** show 122° for this flight? The diagram uses the position at 18:04:45, when the bearing to Berlin was 084°. The saved track ends at 18:09:27, when Berlin was at 079°. The aircraft was still tracking 201°, so the difference had grown from 117° to 122°.
 
 The aircraft details and initial scheduled route come from adsbdb. In this example it lists KL1042 from Málaga to Amsterdam. The actual route may vary, and a route or photograph may be unavailable.
 
