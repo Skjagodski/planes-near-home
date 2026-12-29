@@ -226,7 +226,7 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
     let hlp = Rotorcraft.isHLP(hex, flight?.registration ?? "")
     let service = Rotorcraft.lifeliner(call)
     let helicopter = hlp || service != nil || flight?.isHelicopter == true || passage?.helicopter == true
-    let agent = "PlanesNearHome/1.23 (+https://github.com/Skjagodski/planes-near-home)"
+    let agent = "PlanesNearHome/1.23.1 (+https://github.com/Skjagodski/planes-near-home)"
     func requestFor(_ url: URL) -> URLRequest {
         var request = URLRequest(url:url,timeoutInterval:8)
         request.setValue(agent,forHTTPHeaderField:"User-Agent")

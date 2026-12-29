@@ -2,9 +2,9 @@
 
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
-**[Download Planes Near Home 1.23 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.23/Planes-Near-Home-1.23.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.23.1 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.23.1/Planes-Near-Home-1.23.1.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
-**[Download the English user guide (PDF, 4 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.21.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 4 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.21.pdf)**
+**[Download the English user guide (PDF, 5 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.23.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 5 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.23.pdf)**
 
 Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
@@ -16,7 +16,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 ## Getting started
 
-Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Both four-page guides are included in version 1.23 and open offline. Page 4 shows how to recognise helicopters and find PH-HLP in **Passages…**.
+Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.23.1 includes both five-page guides for offline use. Page 4 shows how to recognise helicopters and find PH-HLP in **Passages…**. Page 5 uses AFR23QF to explain the **Check route** warning and the 117° difference between the observed track and the bearing to Berlin.
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
