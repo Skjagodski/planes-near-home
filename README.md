@@ -51,6 +51,10 @@ In version 1.23, **Flight info…** compares the aircraft’s ground track with 
 
 For example, on 29 December 2026, AFR23QF was tracking 201° over the Netherlands. The adsbdb listing showed Paris to Berlin, but Berlin was at 084°. **Check route** flagged the difference and [map.flights](https://map.flights/af1525) listed AF1525 from Rovaniemi to Paris for the same callsign and aircraft (F-GKXZ). The track supported the second route. It could not prove the destination on its own.
 
+<a href="screenshots/afr23qf-compass.png"><img src="screenshots/afr23qf-compass.png" width="640" alt="AFR23QF tracked south-southwest at 201°. Berlin lay almost due east at 084°, a difference of 117°."></a>
+
+*The green arrow shows the recorded ground track of AFR23QF. The orange arrow points towards Berlin.*
+
 The aircraft details and initial scheduled route come from adsbdb. In this example it lists KL1042 from Málaga to Amsterdam. The actual route may vary, and a route or photograph may be unavailable.
 
 ## Track aircraft and listen to air traffic at the same time
