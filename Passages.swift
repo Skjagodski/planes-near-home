@@ -7,7 +7,8 @@ struct Passage {
     let meters: Int
     let time: Date
     var rotorCategory = false
-    var registration: String { Rotorcraft.isHLP(hex) ? "PH-HLP" : "" }
+    var knownRegistration = ""
+    var registration: String { Rotorcraft.isHLP(hex) ? "PH-HLP" : knownRegistration }
     static func normalize(_ text: String) -> String {
         text.uppercased().filter { !$0.isWhitespace && !"-‐‑–—".contains($0) }
     }
@@ -33,6 +34,30 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     private var lastRefresh = Date.distantPast
     private var failure: String?
     private var ready = false
+    private var pendingRegistrations = [String:String]()
+    private var learned = [String:String]()
+
+    private func enqueue(_ raw: String?, for address: String) {
+        let hex = address.uppercased()
+        guard hex.count == 6, hex.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let value = FlightLookup.text(raw)?.uppercased(), value != hex,
+              value.range(of: "^[A-Z0-9]+(-[A-Z0-9]+)*$", options: .regularExpression) != nil,
+              (3...16).contains(value.count), value.contains(where: { $0.isLetter }),
+              !["NONE","UNASSIGNED","BLOCKED","PRIVATE","UNKNOWN","N-A"].contains(value),
+              (pendingRegistrations[hex] ?? learned[hex]) != value else { return }
+        pendingRegistrations[hex] = value
+    }
+
+    func learn(_ flights: [Flight]) {
+        for f in flights { enqueue(f.registration, for:f.hex) }
+        if !pendingRegistrations.isEmpty && !scheduled { flush() }
+    }
+
+    func remember(_ registration: String?, for hex: String) {
+        enqueue(registration, for:hex)
+        if !pendingRegistrations.isEmpty && !scheduled { flush() }
+    }
+
     private var scheduled = false
     private var delay = 0.25
     private var skipped = 0
@@ -56,6 +81,9 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         try run("PRAGMA foreign_keys=ON")
         try run("CREATE TABLE IF NOT EXISTS helicopter_passes (hex TEXT, nearest REAL, PRIMARY KEY(hex,nearest), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE ON DELETE CASCADE)")
         try run("CREATE TABLE IF NOT EXISTS track_points (hex TEXT, nearest REAL, stamp REAL, lat REAL, lon REAL, PRIMARY KEY(hex,nearest,stamp,lat,lon), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE)")
+        try run("CREATE TABLE IF NOT EXISTS registrations (hex TEXT PRIMARY KEY COLLATE NOCASE, registration TEXT NOT NULL)")
+        // Bring the documented KLM1214 example into pre-1.26 histories once.
+        try run("INSERT OR IGNORE INTO registrations SELECT '486897','PH-AXL' WHERE EXISTS (SELECT 1 FROM passages WHERE hex='486897')")
         ready = true
     }
     private func run(_ sql: String) throws {
@@ -72,6 +100,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     }
     func record(_ f: Flight, at date: Date) {
         guard failure == nil, f.hex.count == 6, f.hex.allSatisfy({ $0.isHexDigit }) else { return }
+        enqueue(f.registration, for:f.hex)
         if pending.count < 20_000 {
             pending.append((f, date.timeIntervalSince1970, f.km * 1000))
         } else {
@@ -92,11 +121,21 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         let recovering = delay > 0.25
         do {
             if !ready { try prepareSchema() }
-            if !pending.isEmpty {
+            let changed = !pendingRegistrations.isEmpty
+            if changed || !pending.isEmpty {
                 let batch = pending.prefix(64)
                 try run("BEGIN IMMEDIATE")
                 for point in batch { try write(point.flight, point.stamp, point.meters) }
+                // Both values are restricted to ASCII letters, digits and hyphens.
+                for (hex, value) in pendingRegistrations {
+                    try run("INSERT INTO registrations VALUES ('\(hex)','\(value)') ON CONFLICT(hex) DO UPDATE SET registration=excluded.registration")
+                }
                 try run("COMMIT")
+                if changed {
+                    learned.merge(pendingRegistrations) { _, latest in latest }
+                    pendingRegistrations.removeAll()
+                    lastRefresh = .distantPast
+                }
                 pending.removeFirst(batch.count)
                 if pending.isEmpty { pending = [] }
             }
@@ -127,16 +166,20 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         }
     }
     private func reload() {
+        allRows = savedPassages()
+        applySearch()
+    }
+    func savedPassages() -> [Passage] {
+        var result = [Passage]()
         lastRefresh = Date()
         var statement: OpaquePointer?
-        allRows.removeAll(keepingCapacity:true)
-        if db != nil, sqlite3_prepare_v2(db,"SELECT hex,call,round(meters),nearest,EXISTS(SELECT 1 FROM helicopter_passes h WHERE h.hex=p.hex AND h.nearest=p.nearest) FROM passages p ORDER BY meters,nearest DESC",-1,&statement,nil) == SQLITE_OK {
+        if db != nil, sqlite3_prepare_v2(db,"SELECT p.hex,call,round(meters),nearest,EXISTS(SELECT 1 FROM helicopter_passes h WHERE h.hex=p.hex AND h.nearest=p.nearest),COALESCE(r.registration,'') FROM passages p LEFT JOIN registrations r ON r.hex=p.hex ORDER BY meters,nearest DESC",-1,&statement,nil) == SQLITE_OK {
             while sqlite3_step(statement) == SQLITE_ROW {
-                allRows.append(Passage(hex:String(cString:sqlite3_column_text(statement,0)),call:String(cString:sqlite3_column_text(statement,1)),meters:Int(sqlite3_column_int(statement,2)),time:Date(timeIntervalSince1970:sqlite3_column_double(statement,3)),rotorCategory:sqlite3_column_int(statement,4) != 0))
+                result.append(Passage(hex:String(cString:sqlite3_column_text(statement,0)),call:String(cString:sqlite3_column_text(statement,1)),meters:Int(sqlite3_column_int(statement,2)),time:Date(timeIntervalSince1970:sqlite3_column_double(statement,3)),rotorCategory:sqlite3_column_int(statement,4) != 0,knownRegistration:String(cString:sqlite3_column_text(statement,5))))
             }
         }
         sqlite3_finalize(statement)
-        applySearch()
+        return result
     }
     func controlTextDidChange(_ notification: Notification) {
         applySearch()
@@ -279,6 +322,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     }
 }
 
+extension PassageBook {
 func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = nil,observation:RouteCheck? = nil) {
     let hlp = Rotorcraft.isHLP(hex, flight?.registration ?? "")
     let service = Rotorcraft.lifeliner(call)
@@ -408,7 +452,11 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
         Task {
             let extra = await FlightLookup.supplement(hex:hex,call:call,observed:observed,response:response,
                 localRegistration:flight?.registration,localType:flight?.type,helicopter:helicopter)
+            if let value = FlightLookup.text(extra.aircraft["registration"]) {
+                DispatchQueue.main.async { self.remember(value, for:hex) }
+            }
             var merged = response ?? [:]
+            merged.removeValue(forKey:"aircraft")
             if !extra.aircraft.isEmpty { merged["aircraft"] = extra.aircraft }
             let info = merged
             let checkRoute = !helicopter && FlightLookup.hasRoute(info["flightroute"] as? [String:Any])
@@ -417,4 +465,5 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
             }
         }
     }.resume()
+}
 }

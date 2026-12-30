@@ -195,7 +195,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard let f = listed.first(where: { $0.hex == selection }) else { return }
         let movement = f.track.map { RouteCheck(position:f.coordinate,course:$0,observed:Date()) }
             ?? RouteCheck.from(tracks[f.hex] ?? [])
-        flightInfo(hex:f.hex,call:f.call,flight:f,observation:f.ground ? nil : movement)
+        passages.flightInfo(hex:f.hex,call:f.call,flight:f,observation:f.ground ? nil : movement)
     }
     let infoButton = NSButton(title:"Flight info…",target:nil,action:nil)
     let radioButton = NSButton(title:"Radio…",target:nil,action:nil)
@@ -546,14 +546,17 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.25.1 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.26 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
                 guard self.receiver == nil, self.localURL == nil else { return }
                 if let error = error { self.failure = "Connection failed: \(error.localizedDescription)" }
                 else if let response = response as? HTTPURLResponse, response.statusCode == 200, let data = data {
-                    do { self.flights = try parse(data); self.fetched = Date(); self.cachedData = data; self.failure = nil; self.updateFlights() } catch { self.failure = error.localizedDescription }
+                    do {
+                        self.flights = try parse(data)
+                        self.passages.learn(self.flights)
+                        self.fetched = Date(); self.cachedData = data; self.failure = nil; self.updateFlights() } catch { self.failure = error.localizedDescription }
                 } else {
                     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
                     self.failure = code == 429 ? "Rate limit reached. Retrying in an hour." : "Data temporarily unavailable (HTTP \(code))."

@@ -2,7 +2,7 @@
 
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
-**[Download Planes Near Home 1.25.1 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.25.1/Planes-Near-Home-1.25.1.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.26 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.26/Planes-Near-Home-1.26.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 6 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.25.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 6 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.25.pdf)**
 
@@ -16,7 +16,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 ## Getting started
 
-Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.25.1 includes both updated guides for offline use. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service.
+Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.26 includes both updated guides for offline use. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service.
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
@@ -124,7 +124,13 @@ Choose **My antenna**. The app remembers your source, looks for the newest compa
 
 **Passages** lists saved antenna observations. Click once to see a track or twice for flight information. A gap of ten minutes starts a new pass.
 
-Type a callsign or ICAO address in the search field. For PH-HLP, try `PH-HLP`, `PHHLP` or `486A30` even for older passes. Search for `helicopter` to see all recognised helicopters. Registrations are shown only when known. Clear the field to see all passes again.
+Type a callsign or ICAO address in the search field. For PH-HLP, try `PH-HLP`, `PHHLP` or `486A30` even for older passes. Search for `helicopter` to see all recognised helicopters.
+
+**New in 1.26 · Find the same aircraft on different flights**
+
+Passages remembers registrations found by **Flight info…** or supplied by the internet feed. Search for `PH-AXL` or `PHAXL` to see every saved passage with ICAO address `486897`, including flights with other callsigns. In my history this found seven passages, including KLM1214 on 30 December. The previous day’s KLM1214 used a different aircraft (486740), so it stayed out of the results. The app already knows PH-AXL for existing histories.
+
+For another aircraft, double-click a passage to look it up. A successful lookup fills in earlier and future rows with the same ICAO address, even after restarting the app. The latest known registration is a local reference and may differ from the one used at the time of an older flight. No bulk lookups are needed. Clear the field to see all passes again.
 
 <a href="screenshots/passage.png"><img src="screenshots/passage.png" width="720" alt="Saved track of VLG54VK in turquoise, with a pink dot east of the orange home marker"></a>
 

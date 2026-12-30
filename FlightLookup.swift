@@ -4,7 +4,7 @@ import Foundation
 struct FlightLookup {
     typealias Fields = [String:Any]
     typealias Fetch = (URLRequest) async -> Data?
-    static let agent = "PlanesNearHome/1.25.1 (+https://github.com/Skjagodski/planes-near-home)"
+    static let agent = "PlanesNearHome/1.26 (+https://github.com/Skjagodski/planes-near-home)"
     var aircraft: Fields = [:]
     var sources: [String] = []
     var route: String?
@@ -47,7 +47,9 @@ struct FlightLookup {
                            fetch: @escaping Fetch = download) async -> FlightLookup {
         var result = FlightLookup()
         let id = hex.uppercased(), name = call.uppercased()
-        let ac = response?["aircraft"] as? Fields ?? [:]
+        let candidate = response?["aircraft"] as? Fields ?? [:]
+        let reported = text(candidate["mode_s"])?.uppercased()
+        let ac = reported == nil || reported == id ? candidate : [:]
         result.aircraft = ac
         if ["manufacturer","type","registration","registered_owner"].contains(where:{ text(ac[$0]) != nil }) {
             result.sources.append("adsbdb")

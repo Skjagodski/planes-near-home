@@ -51,6 +51,7 @@ print("Writer contention, repeated retry, batching and nearest point passed")
 sql("BEGIN")
 sql("SELECT * FROM passages")
 point(152)
+book.remember("ph-xyz", for:"ABCDEF")
 precondition(count(total)==151)
 sql("COMMIT")
 waitForRetry()
@@ -58,6 +59,12 @@ precondition(count(total)==152 && count("SELECT max(stamp) FROM track_points")==
 point(800)
 precondition(count(total)==153 && count("SELECT count(*) FROM passages")==2)
 precondition(count("SELECT count(*) FROM pragma_foreign_key_check")==0)
+book.remember("Unknown", for:"abcdef")
+book.remember("abcdef", for:"abcdef")
+let reopened = PassageBook(folder:folder)
+let matching = reopened.savedPassages().filter { $0.matches(Passage.normalize("phxyz")) }
+precondition(matching.count == 2 && matching.allSatisfy { $0.registration == "PH-XYZ" })
+print("Registration saved after lock, earlier and later passes matched on reopen")
 print("Blocked COMMIT, unattended recovery and subsequent passage passed")
 SWIFT
 xcrun swiftc -module-cache-path "$PWD/build/cache" -swift-version 5 "$stage/main.swift" ADSB.swift SDRplay.swift RouteCheck.swift FlightLookup.swift RouteCompass.swift Passages.swift RadioLink.swift RadioPanel.swift -o "$stage/test"
