@@ -2,9 +2,9 @@
 
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
-**[Download Planes Near Home 1.24.1 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.24.1/Planes-Near-Home-1.24.1.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.24.2 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.24.2/Planes-Near-Home-1.24.2.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
-**[Download the English user guide (PDF, 5 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.23.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 5 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.23.pdf)**
+**[Download the English user guide (PDF, 5 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.24.1.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 5 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.24.1.pdf)**
 
 Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
@@ -16,7 +16,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 ## Getting started
 
-Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.24.1 includes both five-page guides for offline use. Page 4 shows how to recognise helicopters and find PH-HLP in **Passages…**. Page 5 uses AFR23QF to explain the **Check route** warning and the 117° difference between the observed track and the bearing to Berlin.
+Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.24.2 includes both updated guides for offline use. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°.
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
