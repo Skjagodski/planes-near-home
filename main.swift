@@ -187,6 +187,43 @@ final class PlaneView: MKAnnotationView {
         if chosen { NSColor.systemYellow.setStroke(); let circle = NSBezierPath(ovalIn: bounds.insetBy(dx:1.5,dy:1.5)); circle.lineWidth = 2; circle.stroke() }
     }
 }
+// Observe the main window only. MapKit still handles its own gestures and
+// annotation selection, including clicks on a different aircraft.
+final class FlightWindow: NSWindow {
+    weak var tracker: App?
+    private var candidate: (point: NSPoint, id: String)?
+
+    override func sendEvent(_ event: NSEvent) {
+        guard let app = tracker, attachedSheet == nil else { return super.sendEvent(event) }
+        switch event.type {
+        case .keyDown where event.keyCode == 53 && app.selection != nil &&
+                event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty:
+            candidate = nil
+            app.clearSelection()
+            return
+        case .leftMouseDown:
+            candidate = nil
+            // Take the snapshot before MapKit can change its selected annotation.
+            if let id = app.selection, app.canClear(at: event.locationInWindow, selected: id) {
+                candidate = (event.locationInWindow, id)
+            }
+        case .leftMouseDragged:
+            candidate = nil
+        case .leftMouseUp:
+            let click = candidate
+            candidate = nil
+            super.sendEvent(event)
+            if let click, app.selection == click.id,
+               hypot(click.point.x - event.locationInWindow.x, click.point.y - event.locationInWindow.y) < 4 {
+                app.clearSelection()
+            }
+            return
+        default: break
+        }
+        super.sendEvent(event)
+    }
+}
+
 final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableViewDataSource, NSTableViewDelegate {
     var window: NSWindow!
     var radioPanel: RadioPanel?
@@ -237,7 +274,9 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
             }
             home = location
         }
-        window = NSWindow(contentRect: NSRect(x:0,y:0,width:1180,height:800), styleMask:[.titled,.closable,.miniaturizable,.resizable], backing:.buffered,defer:false)
+        let mainWindow = FlightWindow(contentRect: NSRect(x:0,y:0,width:1180,height:800), styleMask:[.titled,.closable,.miniaturizable,.resizable], backing:.buffered,defer:false)
+        mainWindow.tracker = self
+        window = mainWindow
         window.title = "Planes Near Home \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")"; window.minSize = NSSize(width:930,height:650); window.center(); window.setFrameAutosaveName("FlightHomeWindow")
         let root = NSView(); root.translatesAutoresizingMaskIntoConstraints = false; window.contentView = root
         map.translatesAutoresizingMaskIntoConstraints = false; map.delegate = self; map.mapType = .standard; map.showsCompass = true; map.showsScale = true; map.showsZoomControls = true; map.isRotateEnabled = false; map.isPitchEnabled = false
@@ -546,7 +585,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.26.1 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.27 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
@@ -603,6 +642,37 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         updateDetail(); updateStatus(); if let selected = selection { updateRay(selected) }
     }
     func removeRay() { if let ray = ray { map.removeOverlay(ray) }; ray = nil }
+    func canClear(at point: NSPoint, selected: String) -> Bool {
+        guard map.bounds.contains(map.convert(point, from: nil)) else { return false }
+        var target = contentHit(at: point)
+        while let view = target, view !== map {
+            if let aircraft = view as? PlaneView {
+                return (aircraft.annotation as? Plane)?.flight.hex == selected
+            }
+            if view is MKAnnotationView || view is NSControl { return false }
+            target = view.superview
+        }
+        return target === map
+    }
+    private func contentHit(at point: NSPoint) -> NSView? {
+        guard let root = window.contentView else { return nil }
+        return root.hitTest(root.superview?.convert(point, from: nil) ?? point)
+    }
+    func clearSelection() {
+        guard let id = selection else { return }
+        selection = nil
+        if let plane = planes[id] {
+            (map.view(for: plane) as? PlaneView)?.chosen = false
+        }
+        for item in map.selectedAnnotations where item is Plane {
+            map.deselectAnnotation(item, animated: false)
+        }
+        table.deselectAll(nil)
+        removeRay()
+        radioPanel?.setPlane(nil)
+        detail.stringValue = "Select an aircraft on the map or in the list."
+        updateDetail()
+    }
     func choose(_ id: String) {
         selection = id
         radioPanel?.setPlane(listed.first(where: { $0.hex == id })?.call)
