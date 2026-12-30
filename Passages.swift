@@ -283,8 +283,9 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
     let hlp = Rotorcraft.isHLP(hex, flight?.registration ?? "")
     let service = Rotorcraft.lifeliner(call)
     let helicopter = hlp || service != nil || flight?.isHelicopter == true || passage?.helicopter == true
-    let agent = "PlanesNearHome/1.24.2 (+https://github.com/Skjagodski/planes-near-home)"
-    func requestFor(_ url: URL) -> URLRequest {
+    let agent = FlightLookup.agent
+    let observed = passage?.time ?? observation?.observed ?? Date()
+    @Sendable func requestFor(_ url: URL) -> URLRequest {
         var request = URLRequest(url:url,timeoutInterval:8)
         request.setValue(agent,forHTTPHeaderField:"User-Agent")
         return request
@@ -293,13 +294,13 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
     url.path += "/" + hex
     if call.uppercased() != hex.uppercased() { url.queryItems = [URLQueryItem(name:"callsign",value:call)] }
     guard let address = url.url else { return }
-    func details(_ response: [String:Any]?, _ error: Error?, check: RouteCheck.Warning? = nil) {
+    @Sendable func details(_ response: [String:Any]?, _ error: Error?, check: RouteCheck.Warning? = nil, extra: FlightLookup = FlightLookup()) {
         var lines = [String]()
         if let service { lines.append(service + " · Air ambulance") }
         if hlp {
             lines += ["Airbus H135 · PH-HLP", "ANWB Medical Air Assistance"]
         } else if let ac = response?["aircraft"] as? [String:Any] {
-            lines += ["manufacturer","type","registration","registered_owner"].compactMap { ac[$0] as? String }
+            lines += ["manufacturer","type","registration","registered_owner"].compactMap { FlightLookup.text(ac[$0]) }
         }
         if helicopter {
             if lines.isEmpty { lines.append("Helicopter") }
@@ -317,7 +318,9 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
             }
         }
         let routeInfo = response?["flightroute"] as? [String:Any]
-        if !helicopter, let route = routeInfo {
+        let scheduled = !helicopter && FlightLookup.hasRoute(routeInfo)
+        if let route = extra.route { lines.append(route) }
+        if scheduled, let route = routeInfo {
             if let number = route["callsign_iata"] as? String { lines.append(number) }
             let airports = ["origin","destination"].compactMap { key -> String? in
                 guard let airport = route[key] as? [String:Any] else { return nil }
@@ -325,11 +328,19 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
             }
             if airports.count == 2 { lines.append(airports.joined(separator:" → ")) }
         }
-        let message = lines.isEmpty ? (error?.localizedDescription ?? "No aircraft details found on adsbdb.") : lines.joined(separator:"\n")
+        let message = lines.isEmpty ? (error?.localizedDescription ?? "No matching aircraft or route found.") : lines.joined(separator:"\n")
         let aircraft = response?["aircraft"] as? [String:Any]
-        let source = check.map { "⚠ Check route · adsbdb schedule above\n" + $0.note } ?? (hlp ? "Aircraft identified by Planes Near Home" :
-            (routeInfo != nil && !helicopter ? "Source: adsbdb · scheduled route only. Live status may vary." :
-             (aircraft != nil ? "Source: adsbdb" : "")))
+        var credits = [String]()
+        if hlp { credits.append("Aircraft identified by Planes Near Home") }
+        if !extra.sources.isEmpty { credits.append("Aircraft: " + extra.sources.joined(separator:" · ")) }
+        if let check {
+            credits.append("⚠ Check route · adsbdb schedule above\n" + check.note)
+        } else if scheduled {
+            credits.append("Route: adsbdb · scheduled route only. Live status may vary.")
+        } else if extra.route != nil {
+            credits.append("Scheduled route · actual flight may vary.")
+        }
+        let source = credits.joined(separator:"\n")
         let photoURL = (aircraft?["url_photo"] as? String).flatMap(URL.init(string:))
         func present(_ photo: Data?, credit: String? = nil, page: URL? = nil) {
             DispatchQueue.main.async {
@@ -394,8 +405,16 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
     URLSession.shared.dataTask(with:requestFor(address)) { data, _, error in
         let json = data.flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] }
         let response = json?["response"] as? [String:Any]
-        RouteCheck.lookup(helicopter ? nil : observation,call:call.uppercased(),response:response,agent:agent) { check in
-            details(response,error,check:check)
+        Task {
+            let extra = await FlightLookup.supplement(hex:hex,call:call,observed:observed,response:response,
+                localRegistration:flight?.registration,localType:flight?.type,helicopter:helicopter)
+            var merged = response ?? [:]
+            if !extra.aircraft.isEmpty { merged["aircraft"] = extra.aircraft }
+            let info = merged
+            let checkRoute = !helicopter && FlightLookup.hasRoute(info["flightroute"] as? [String:Any])
+            RouteCheck.lookup(checkRoute ? observation : nil,call:call.uppercased(),response:info,agent:agent) { check in
+                details(info,error,check:check,extra:extra)
+            }
         }
     }.resume()
 }

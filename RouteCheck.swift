@@ -59,7 +59,7 @@ struct RouteCheck {
     }
 
     // Read the public flight page's structured schedule. A callsign may be reused.
-    func alternative(_ data: Data, call: String, registration: String?) -> String? {
+    static func alternative(_ data: Data, call: String, registration: String?, observed: Date) -> String? {
         guard let html = String(data:data,encoding:.utf8),
               let header = html.components(separatedBy:"<section data-part=\"number-header\">").dropFirst().first?.components(separatedBy:"</section>").first,
               header.contains("<dd>" + call + "</dd>") else { return nil }
@@ -78,6 +78,7 @@ struct RouteCheck {
                   let object = try? JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any],
                   let graph = object["@graph"] as? [[String:Any]],
                   let flight = graph.first(where: { $0["@type"] as? String == "Flight" }),
+                  (flight["alternateName"] as? String ?? call) == call,
                   let number = flight["flightNumber"] as? String,
                   let start = date(flight["departureTime"]), let end = date(flight["arrivalTime"]),
                   end > start, observed >= start.addingTimeInterval(-3600), observed <= end.addingTimeInterval(3*3600),
@@ -92,22 +93,27 @@ struct RouteCheck {
         return nil
     }
 
+    static func mapRequest(call: String, agent: String) -> URLRequest? {
+        guard (2...8).contains(call.count), call.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              let url = URL(string:"https://map.flights/" + call.lowercased()) else { return nil }
+        var request = URLRequest(url:url,timeoutInterval:6)
+        request.setValue(agent,forHTTPHeaderField:"User-Agent")
+        request.setValue("en",forHTTPHeaderField:"Accept-Language")
+        return request
+    }
+
     static func lookup(_ observation: RouteCheck?, call: String, response: [String:Any]?,
                        agent: String, completion: @escaping (Warning?) -> Void) {
         guard let observation, let route = response?["flightroute"] as? [String:Any],
               let destination = route["destination"] as? [String:Any],
               let warning = observation.warning(destination:destination) else { completion(nil); return }
         let unavailable = warning.adding("map.flights · no matching flight available. Route uncertain.")
-        guard (2...8).contains(call.count), call.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
-              let url = URL(string:"https://map.flights/" + call.lowercased()) else { completion(unavailable); return }
-        var request = URLRequest(url:url,timeoutInterval:6)
-        request.setValue(agent,forHTTPHeaderField:"User-Agent")
-        request.setValue("en",forHTTPHeaderField:"Accept-Language")
+        guard let request = mapRequest(call:call,agent:agent) else { completion(unavailable); return }
         let registration = (response?["aircraft"] as? [String:Any])?["registration"] as? String
         URLSession.shared.dataTask(with:request) { data, reply, _ in
             guard (reply as? HTTPURLResponse)?.statusCode == 200,
                   reply?.url?.host == "map.flights", let data,
-                  let result = observation.alternative(data,call:call,registration:registration) else {
+                  let result = Self.alternative(data,call:call,registration:registration,observed:observation.observed) else {
                 completion(unavailable); return
             }
             completion(warning.adding(result + "\nScheduled routes may differ from the actual flight."))

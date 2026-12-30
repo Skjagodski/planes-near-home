@@ -39,12 +39,12 @@ import CoreLocation
         <script type="application/ld+json">{"@graph":[{"@type":"Flight","flightNumber":"AF1525","departureAirport":{"iataCode":"RVN"},"arrivalAirport":{"iataCode":"CDG"},"departureTime":"2026-12-29T14:05:00.000Z","arrivalTime":"2026-12-29T17:55:00.000Z"}]}</script>
         """
         let data = Data(sample.utf8)
-        precondition(test.alternative(data,call:"AFR23QF",registration:"F-GKXZ")?.contains("RVN → CDG") == true)
-        precondition(test.alternative(data,call:"AFR23QF",registration:"OTHER") == nil)
-        precondition(test.alternative(data,call:"OTHER",registration:nil) == nil)
-        precondition(test.alternative(Data(),call:"AFR23QF",registration:nil) == nil)
+        precondition(RouteCheck.alternative(data,call:"AFR23QF",registration:"F-GKXZ",observed:test.observed)?.contains("RVN → CDG") == true)
+        precondition(RouteCheck.alternative(data,call:"AFR23QF",registration:"OTHER",observed:test.observed) == nil)
+        precondition(RouteCheck.alternative(data,call:"OTHER",registration:nil,observed:test.observed) == nil)
+        precondition(RouteCheck.alternative(Data(),call:"AFR23QF",registration:nil,observed:test.observed) == nil)
         let later = RouteCheck(position:here,course:201,observed:when.addingTimeInterval(86400))
-        precondition(later.alternative(data,call:"AFR23QF",registration:nil) == nil)
+        precondition(RouteCheck.alternative(data,call:"AFR23QF",registration:nil,observed:later.observed) == nil)
         for observation in [nil,check(84)] {
             var skipped = false
             RouteCheck.lookup(observation,call:"AFR23QF",response:response,agent:"test") { skipped = $0 == nil }

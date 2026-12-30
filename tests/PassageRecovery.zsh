@@ -60,5 +60,5 @@ precondition(count(total)==153 && count("SELECT count(*) FROM passages")==2)
 precondition(count("SELECT count(*) FROM pragma_foreign_key_check")==0)
 print("Blocked COMMIT, unattended recovery and subsequent passage passed")
 SWIFT
-xcrun swiftc -module-cache-path "$PWD/build/cache" -swift-version 5 "$stage/main.swift" ADSB.swift SDRplay.swift RouteCheck.swift RouteCompass.swift Passages.swift RadioLink.swift RadioPanel.swift -o "$stage/test"
+xcrun swiftc -module-cache-path "$PWD/build/cache" -swift-version 5 "$stage/main.swift" ADSB.swift SDRplay.swift RouteCheck.swift FlightLookup.swift RouteCompass.swift Passages.swift RadioLink.swift RadioPanel.swift -o "$stage/test"
 "$stage/test"

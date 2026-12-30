@@ -2,7 +2,7 @@
 
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
-**[Download Planes Near Home 1.24.2 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.24.2/Planes-Near-Home-1.24.2.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.25 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.25/Planes-Near-Home-1.25.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 5 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.24.1.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 5 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.24.1.pdf)**
 
@@ -16,7 +16,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 ## Getting started
 
-Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.24.2 includes both updated guides for offline use. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°.
+Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.25 includes both updated guides for offline use. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°.
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
@@ -42,6 +42,10 @@ For example, **LIFELN1** is the callsign for Lifeliner 1. The aircraft with code
 The SDRplay decoder recognises ADS-B rotorcraft category A7. Internet data can also supply a helicopter type code. Known Lifeliner callsigns and the PH-HLP identifier work with all three sources, including CSV logs. With insufficient identification data, the standard aircraft symbol remains.
 
 ## Flight information and photos
+
+**New in 1.25.** If adsbdb lacks a registration or type, the app checks adsb.lol and then HexDB using the aircraft’s six-digit ICAO address. If the route is missing, it checks map.flights against the callsign, observation time and registration when available. This also works for a single saved position without a known direction. Old flights may no longer be listed.
+
+For example, when I looked up KLM1214 on 30 December 2026 at 08:33 CET, Planespotters supplied a photo but adsbdb had no aircraft details. [HexDB](https://hexdb.io/api/v1/aircraft/486897) identified 486897 as PH-AXL, an Airbus A321neo. The matching [map.flights listing](https://map.flights/klm1214) showed KL1214 from Stockholm Arlanda to Amsterdam Schiphol.
 
 Select a plane on the map or in **Nearest aircraft**, then click **Flight info…**. To look up a plane that has already gone by, open **Passages…** and double-click a saved flight.
 
@@ -140,7 +144,7 @@ You still have to work out which channel to listen to. The aeroplane tells you w
 
 ## Data and privacy
 
-Internet mode sends the chosen coordinates to adsb.lol. Maps use Apple Maps. Route checks send only the callsign to map.flights. Flight details use adsbdb and photo providers including Planespotters.net, which may receive the aircraft identifier, registration or callsign. Settings are stored in macOS preferences. Each location has its own cache and passage history under ~/Library/Application Support/Planes Near Home/.
+Internet mode sends the chosen coordinates to adsb.lol. Maps use Apple Maps. Route lookups send only the callsign to map.flights. Aircraft lookups may send the ICAO address to adsb.lol and HexDB, including when using a local receiver. Flight details use adsbdb and photo providers including Planespotters.net, which may receive the aircraft identifier, registration or callsign. Settings are stored in macOS preferences. Each location has its own cache and passage history under ~/Library/Application Support/Planes Near Home/.
 
 ## Build from source
 
