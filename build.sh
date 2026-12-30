@@ -12,17 +12,17 @@ for arch in arm64 x86_64; do
 done
 xcrun lipo -create build/arm64 build/x86_64 -output "$APP_BUILD/Contents/MacOS/PlanesNearHome"
 cp Vliegtuigen.icns "$APP_BUILD/Contents/Resources/AppIcon.icns"
-cp docs/Planes-Near-Home-1.24.1.pdf "$APP_BUILD/Contents/Resources/UserGuide.pdf"
-cp docs/Opstartkaart-1.24.1.pdf "$APP_BUILD/Contents/Resources/Opstartkaart.pdf"
+cp docs/Planes-Near-Home-1.25.pdf "$APP_BUILD/Contents/Resources/UserGuide.pdf"
+cp docs/Opstartkaart-1.25.pdf "$APP_BUILD/Contents/Resources/Opstartkaart.pdf"
 cp README.md "$APP_BUILD/Contents/Resources/README.md"
 /usr/bin/python3 - "$APP_BUILD" <<'PY'
 import plistlib,sys,pathlib
 root=pathlib.Path(sys.argv[1])
-info={'CFBundleIconFile':'AppIcon','CFBundleExecutable':'PlanesNearHome','CFBundleIdentifier':'io.github.skjagodski.planesnearhome','CFBundleName':'Planes Near Home','CFBundleDisplayName':'Planes Near Home','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.25','CFBundleVersion':'36','LSMinimumSystemVersion':'13.0','NSHighResolutionCapable':True,'NSPrincipalClass':'NSApplication'}
+info={'CFBundleIconFile':'AppIcon','CFBundleExecutable':'PlanesNearHome','CFBundleIdentifier':'io.github.skjagodski.planesnearhome','CFBundleName':'Planes Near Home','CFBundleDisplayName':'Planes Near Home','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.25.1','CFBundleVersion':'37','LSMinimumSystemVersion':'13.0','NSHighResolutionCapable':True,'NSPrincipalClass':'NSApplication'}
 (root/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
 PY
 codesign --force --deep --sign - "$APP_BUILD"
 codesign --verify --deep --strict "$APP_BUILD"
 ditto --norsrc "$APP_BUILD" "build/Planes Near Home.app"
-ditto -c -k --keepParent --norsrc "$APP_BUILD" "build/Planes-Near-Home-1.25.zip"
+ditto -c -k --keepParent --norsrc "$APP_BUILD" "build/Planes-Near-Home-1.25.1.zip"
 echo "$PWD/build/Planes Near Home.app"
