@@ -63,5 +63,5 @@ for isLocal in [true,false] {
 }
 print("PASS: actual symbol opacity, selection, fresh report, expiry, history and both polling intervals")
 SWIFT
-xcrun swiftc -module-cache-path "$PWD/build/cache" -swift-version 5 "$stage/main.swift" ADSB.swift SDRplay.swift Schiphol.swift RouteCheck.swift FlightLookup.swift RouteCompass.swift Passages.swift RadioLink.swift RadioPanel.swift -o "$stage/test"
+xcrun swiftc -module-cache-path "$PWD/build/cache" -swift-version 5 "$stage/main.swift" ADSB.swift SDRplay.swift Schiphol.swift RouteCheck.swift FlightLookup.swift RouteCompass.swift Passages.swift Replay.swift RadioLink.swift RadioPanel.swift -o "$stage/test"
 "$stage/test"

@@ -280,6 +280,29 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     var window: NSWindow!
     var radioPanel: RadioPanel?
     lazy var passages = PassageBook()
+    let replay = Replay()
+    private var recentPoints = [String:[ReplayPoint]]()
+
+    func rememberPoint(_ f: Flight, at time: Date) {
+        let key = f.hex
+        if let last = recentPoints[key]?.last {
+            guard time > last.time else { return }
+            if time.timeIntervalSince(last.time) >= 600 { recentPoints[key] = [] }
+        }
+        recentPoints[key,default:[]].append(ReplayPoint(time:time,coordinate:f.coordinate,ground:f.ground,supplement:f.supplemental))
+    }
+    private func refreshReplay() {
+        guard !replay.active else { return }
+        guard let id = selection, let f = planes[id]?.flight else { replay.reset(); return }
+        replay.load(recentPoints[id] ?? [],call:f.call,rotor:f.isHelicopter)
+    }
+    private func resumeLive() {
+        replay.reset()
+        if let id = selection, let f = planes[id]?.flight { map.setCenter(f.coordinate,animated:false) }
+        if selection == nil { detail.stringValue = "Select an aircraft on the map or in the list." }
+        refreshReplay(); updateDetail()
+        window.makeKeyAndOrderFront(nil)
+    }
     @objc func lookupFlight() {
         guard let f = listed.first(where: { $0.hex == selection }) else { return }
         let received = (localPlanes[f.hex]?.1 ?? fetched ?? Date()).addingTimeInterval(-f.seen)
@@ -341,7 +364,12 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         let root = NSView(); root.translatesAutoresizingMaskIntoConstraints = false; window.contentView = root
         map.translatesAutoresizingMaskIntoConstraints = false; map.delegate = self; map.mapType = .standard; map.showsCompass = true; map.showsScale = true; map.showsZoomControls = true; map.isRotateEnabled = false; map.isPitchEnabled = false
         map.appearance = NSAppearance(named: .darkAqua)
-        root.addSubview(map)
+        let viewport = replay.attach(map)
+        viewport.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(viewport)
+        replay.onFrame = { [weak self] in self?.updateDetail() }
+        replay.returnLive = { [weak self] in self?.resumeLive() }
+        passages.replay.returnLive = { [weak self] in self?.passages.hideHistory(); self?.resumeLive() }
         let panel = NSStackView(); panel.orientation = .vertical; panel.alignment = .leading; panel.spacing = 12; panel.edgeInsets = NSEdgeInsets(top:20,left:18,bottom:16,right:18); panel.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(panel)
         title.font = .systemFont(ofSize:23,weight:.semibold)
         let address = NSButton(title: "Change home…", target: self, action: #selector(changeHome))
@@ -372,7 +400,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         for view in [status,age,line,detail,scroll,credit] as [NSView] { view.widthAnchor.constraint(equalTo:panel.widthAnchor,constant:-36).isActive = true }
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant:130).isActive = true
         detail.heightAnchor.constraint(greaterThanOrEqualToConstant:160).isActive = true
-        NSLayoutConstraint.activate([map.leadingAnchor.constraint(equalTo:root.leadingAnchor),map.topAnchor.constraint(equalTo:root.topAnchor),map.bottomAnchor.constraint(equalTo:root.bottomAnchor),map.trailingAnchor.constraint(equalTo:panel.leadingAnchor),panel.trailingAnchor.constraint(equalTo:root.trailingAnchor),panel.topAnchor.constraint(equalTo:root.topAnchor),panel.bottomAnchor.constraint(equalTo:root.bottomAnchor),panel.widthAnchor.constraint(equalToConstant:340)])
+        NSLayoutConstraint.activate([viewport.leadingAnchor.constraint(equalTo:root.leadingAnchor),viewport.topAnchor.constraint(equalTo:root.topAnchor),viewport.bottomAnchor.constraint(equalTo:root.bottomAnchor),viewport.trailingAnchor.constraint(equalTo:panel.leadingAnchor),panel.trailingAnchor.constraint(equalTo:root.trailingAnchor),panel.topAnchor.constraint(equalTo:root.topAnchor),panel.bottomAnchor.constraint(equalTo:root.bottomAnchor),panel.widthAnchor.constraint(equalToConstant:340)])
         let marker = MKPointAnnotation(); marker.coordinate = home; marker.title = "Home"; map.addAnnotation(marker)
         setRange(20000)
         window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
@@ -528,6 +556,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         receiver?.stop()
         receiver = nil
         UserDefaults.standard.set(useSDRplay, forKey: "useSDRplay")
+        replay.reset(); recentPoints.removeAll()
         closest.removeAll(); tracks.removeAll(); supplementalTracks.removeAll()
         UserDefaults.standard.set(url != nil, forKey: "useOwnAntenna")
         localURL = url
@@ -593,7 +622,8 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         if !flight.supplemental && flight.km < (closest[id]?.km ?? .infinity) {
             closest[id] = (flight.km, received, flight.coordinate)
         }
-        if !flight.supplemental { passages.record(flight, at:received) }
+        rememberPoint(flight,at:received)
+        passages.record(flight, at:received)
         localPlanes[id] = (flight,received)
         // A missing part of the approach is not a straight taxiway. Keep
         // segments from different sources separate, including after takeoff.
@@ -694,7 +724,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.32 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.33 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
@@ -704,6 +734,8 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
                     do {
                         self.flights = try parse(data)
                         self.passages.learn(self.flights)
+                        let now = Date()
+                        for f in self.flights { self.rememberPoint(f,at:now.addingTimeInterval(-f.seen)) }
                         self.fetched = Date(); self.cachedData = data; self.failure = nil; self.updateFlights() } catch { self.failure = error.localizedDescription }
                 } else {
                     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -758,6 +790,13 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         if supplemental { supplementalLines = lines } else { trackLines = lines }
     }
     func updateFlights() {
+        let cutoff = Date().addingTimeInterval(-3600)
+        recentPoints = recentPoints.compactMapValues { samples in
+            guard let last = samples.last, last.time >= cutoff else { return nil }
+            if samples[0].time >= cutoff { return samples }
+            return Array(samples.drop(while: { $0.time < cutoff }))
+        }
+        defer { refreshReplay() }
         let fresh = fetched.map { Date().timeIntervalSince($0) < 900 } ?? false
         listed = fresh ? flights.filter { (nearby.state != .on || $0.km <= 15) && (airborne.state != .on || !$0.ground) } : []
         let keys = Set(listed.map(\.hex))
@@ -801,6 +840,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     // the next map gesture, even if a position update arrives in between.
     var clearedPlaneID: String?
     func clearSelection() {
+        replay.reset()
         guard let id = selection else { return }
         clearedPlaneID = id
         selection = nil
@@ -817,6 +857,8 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         updateDetail()
     }
     func choose(_ id: String) {
+        if id != selection { replay.reset() }
+        defer { refreshReplay() }
         selection = id
         radioPanel?.setPlane(listed.first(where: { $0.hex == id })?.call)
         for (key,plane) in planes { (map.view(for:plane) as? PlaneView)?.chosen = key == id }
@@ -844,6 +886,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         map.addAnnotation(marker)
     }
     func updateDetail() {
+        if replay.active { detail.stringValue = "Replay · " + replay.label.stringValue + "\nThe list below stays live."; infoButton.isEnabled = false; return }
         infoButton.isEnabled = selection != nil
         updatePassageMarker()
         guard let id = selection, let f = listed.first(where:{$0.hex == id}) else { return }

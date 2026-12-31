@@ -23,6 +23,8 @@ struct Passage {
 }
 
 final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, MKMapViewDelegate {
+    let replay = Replay()
+    private var exampleVisible = false
     private let map = MKMapView()
     private let caption = NSTextField(labelWithString: "Select a pass to view its track.")
     private var db: OpaquePointer?
@@ -84,6 +86,8 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         try run("CREATE TABLE IF NOT EXISTS registrations (hex TEXT PRIMARY KEY COLLATE NOCASE, registration TEXT NOT NULL)")
         // Bring the documented KLM1214 example into pre-1.26 histories once.
         try run("INSERT OR IGNORE INTO registrations SELECT '486897','PH-AXL' WHERE EXISTS (SELECT 1 FROM passages WHERE hex='486897')")
+        // Keep internet fixes separate from antenna distances and route checks.
+        try run("CREATE TABLE IF NOT EXISTS replay_ground (hex TEXT, nearest REAL, stamp REAL, lat REAL, lon REAL, internet INTEGER, PRIMARY KEY(hex,nearest,stamp), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE ON DELETE CASCADE)")
         ready = true
     }
     private func run(_ sql: String) throws {
@@ -156,11 +160,26 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     }
     private func write(_ f: Flight, _ t: Double, _ meters: Double) throws {
         let hex = f.hex.uppercased()
+        if f.supplemental {
+            // Only extend a recent antenna pass. Never create an internet-only passage.
+            try run("""
+                INSERT OR IGNORE INTO replay_ground
+                SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude),1
+                FROM passages p WHERE hex='\(hex)' AND last<=\(t)
+                AND (last>\(t-600) OR EXISTS (SELECT 1 FROM replay_ground g
+                    WHERE g.hex=p.hex AND g.nearest=p.nearest AND g.stamp>\(t-75) AND g.stamp<=\(t)))
+                ORDER BY last DESC LIMIT 1
+                """)
+            return
+        }
         let call = f.call.replacingOccurrences(of:"'",with:"''")
         let recent = "hex='\(hex)' AND last >= \(t-599.999) AND last <= \(t)"
         try run("INSERT INTO passages SELECT '\(hex)','\(call)',\(meters),\(t),\(t) WHERE NOT EXISTS (SELECT 1 FROM passages WHERE \(recent))")
         try run("UPDATE passages SET nearest=CASE WHEN meters>\(meters) THEN \(t) ELSE nearest END, meters=min(meters,\(meters)), last=\(t), call=CASE WHEN '\(call)'='\(hex)' THEN call ELSE '\(call)' END WHERE \(recent)")
         try run("INSERT OR IGNORE INTO track_points SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude) FROM passages WHERE \(recent)")
+        if f.ground {
+            try run("INSERT OR IGNORE INTO replay_ground SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude),0 FROM passages WHERE \(recent)")
+        }
         if f.isHelicopter {
             try run("INSERT OR IGNORE INTO helicopter_passes SELECT hex,nearest FROM passages WHERE \(recent)")
         }
@@ -182,6 +201,8 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         return result
     }
     func controlTextDidChange(_ notification: Notification) {
+        replay.reset(); exampleVisible = false
+        table.deselectAll(nil)
         applySearch()
         if !rows.isEmpty { table.scrollRowToVisible(0) }
     }
@@ -192,7 +213,8 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         table.reloadData()
         if let old, let i = rows.firstIndex(where: { $0.hex == old.hex && $0.time == old.time }) {
             table.selectRowIndexes(IndexSet(integer:i), byExtendingSelection:false)
-        } else {
+        } else if !exampleVisible && !replay.active {
+            replay.reset()
             table.deselectAll(nil)
             map.removeAnnotations(map.annotations)
             map.removeOverlays(map.overlays)
@@ -216,16 +238,20 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
             search.placeholderString = "Search by flight, ICAO, known registration or helicopter"
             search.setAccessibilityLabel("Search passages")
             search.delegate = self
-            let stack = NSStackView(views:[search,scroll,caption,map])
+            let example = NSButton(title:"Example · KLM78W",target:self,action:#selector(showExample))
+            let header = NSStackView(views:[search,example])
+            let viewport = replay.attach(map,archive:true)
+            NotificationCenter.default.addObserver(self,selector:#selector(stopReplay),name:NSWindow.willCloseNotification,object:w)
+            let stack = NSStackView(views:[header,scroll,caption,viewport])
             stack.orientation = .vertical
             stack.alignment = .leading
             stack.spacing = 8
             w.contentView = stack
-            search.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
+            header.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
             scroll.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
             scroll.heightAnchor.constraint(equalTo:stack.heightAnchor,multiplier:0.32).isActive = true
-            map.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
-            map.heightAnchor.constraint(greaterThanOrEqualToConstant:200).isActive = true
+            viewport.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
+            viewport.heightAnchor.constraint(greaterThanOrEqualToConstant:200).isActive = true
             map.setRegion(MKCoordinateRegion(center:home,latitudinalMeters:20000,longitudinalMeters:20000),animated:false)
             w.minSize = NSSize(width:590,height:460)
             w.center(); window = w
@@ -248,22 +274,50 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     @objc private func showTrack() {
         guard rows.indices.contains(table.clickedRow) else { return }
         let p = rows[table.clickedRow]
-        map.removeAnnotations(map.annotations)
-        map.removeOverlays(map.overlays)
+        exampleVisible = false
+        display(p, samples:positions(p))
+    }
+
+    func hideHistory() { window?.orderOut(nil); exampleVisible = false; table.deselectAll(nil) }
+    @objc private func stopReplay() { replay.pause() }
+    @objc func showExample() {
+        guard let url = Bundle.main.url(forResource:"KLM78W",withExtension:"csv"),
+              let points = try? ReplayPoint.example(url), let first = points.first else { return }
+        table.deselectAll(nil)
+        exampleVisible = true
+        display(Passage(hex:"486953",call:"KLM78W",meters:0,time:first.time),samples:points)
+        replay.toggle()
+    }
+
+    func positions(_ p: Passage) -> [ReplayPoint] {
         var stmt: OpaquePointer?
-        let sql = "SELECT stamp,lat,lon,stamp=nearest FROM track_points WHERE hex=? AND nearest=? ORDER BY stamp"
-        guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK else { return }
+        let sql = """
+            SELECT t.stamp,t.lat,t.lon,g.stamp IS NOT NULL,0 FROM track_points t
+            LEFT JOIN replay_ground g ON g.hex=t.hex AND g.nearest=t.nearest AND g.stamp=t.stamp AND g.internet=0
+            WHERE t.hex=?1 AND t.nearest=?2
+            UNION ALL SELECT stamp,lat,lon,1,1 FROM replay_ground WHERE hex=?1 AND nearest=?2 AND internet=1
+            ORDER BY 1
+            """
+        guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(stmt) }
-        // Keep the database timestamp as a double across the Date conversion.
         sqlite3_bind_text(stmt,1,(p.hex as NSString).utf8String,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self))
         sqlite3_bind_double(stmt,2,p.time.timeIntervalSince1970)
-        var coords = [CLLocationCoordinate2D]()
-        var nearest: CLLocationCoordinate2D?
+        var samples = [ReplayPoint]()
         while sqlite3_step(stmt) == SQLITE_ROW {
-            let coord = CLLocationCoordinate2D(latitude:sqlite3_column_double(stmt,1),longitude:sqlite3_column_double(stmt,2))
-            coords.append(coord)
-            if sqlite3_column_int(stmt,3) == 1 { nearest = coord }
+            samples.append(ReplayPoint(time:Date(timeIntervalSince1970:sqlite3_column_double(stmt,0)),
+                coordinate:.init(latitude:sqlite3_column_double(stmt,1),longitude:sqlite3_column_double(stmt,2)),
+                ground:sqlite3_column_int(stmt,3) != 0,supplement:sqlite3_column_int(stmt,4) != 0))
         }
+        return samples
+    }
+
+    func display(_ p: Passage, samples: [ReplayPoint]) {
+        replay.reset()
+        replay.load(samples,call:p.call,rotor:p.helicopter)
+        map.removeAnnotations(map.annotations)
+        map.removeOverlays(map.overlays)
+        let coords = samples.map(\.coordinate)
+        let nearest = exampleVisible ? nil : samples.first(where: { $0.time == p.time })?.coordinate
         if p.helicopter, let end = coords.last, let closest = nearest,
            MKMapPoint(end).distance(to: MKMapPoint(closest)) > 1 {
             let last = Flight(hex:p.hex, call:p.call, registration:p.hex, type:"ADS-B",
@@ -274,17 +328,18 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         let house = MKPointAnnotation(); house.coordinate = home; house.title = "Home"; map.addAnnotation(house)
         var bounds = MKMapRect(origin:MKMapPoint(home),size:MKMapSize(width:1,height:1)).insetBy(dx:-3500,dy:-3500)
         for coord in coords { bounds = bounds.union(MKMapRect(origin:MKMapPoint(coord),size:MKMapSize(width:1,height:1))) }
-        if coords.count > 1 { map.addOverlay(MKPolyline(coordinates:coords,count:coords.count)) }
+        map.addOverlays(ReplayPoint.lines(samples))
         if let nearest {
             let dot = MKPointAnnotation(); dot.coordinate = nearest; dot.title = "Closest observed"; map.addAnnotation(dot)
         }
         let time = DateFormatter.localizedString(from:p.time,dateStyle:.medium,timeStyle:.medium)
         caption.stringValue = "\(p.call) · \(p.meters) m · \(time)" + (coords.isEmpty ? " · No saved track" : nearest == nil ? " · Closest point unavailable" : "")
+        if exampleVisible { caption.stringValue = "Example · KLM78W · PH-NXX · 31 Dec 2026 · near A64" }
         map.setVisibleMapRect(bounds,edgePadding:NSEdgeInsets(top:45,left:45,bottom:45,right:45),animated:false)
     }
     func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
         let renderer = MKPolylineRenderer(overlay:overlay)
-        renderer.strokeColor = .systemTeal; renderer.lineWidth = 3
+        renderer.strokeColor = (overlay as? MKPolyline)?.title == "adsb.lol" ? .systemOrange : .systemTeal; renderer.lineWidth = 3
         return renderer
     }
     func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {

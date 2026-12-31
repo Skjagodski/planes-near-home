@@ -55,7 +55,7 @@ extension App {
               now >= nextGround else { return }
         nextGround = now.addingTimeInterval(Schiphol.interval)
         var request = URLRequest(url:Schiphol.endpoint, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:12)
-        request.setValue("PlanesNearHome/1.32 (Schiphol ground)", forHTTPHeaderField:"User-Agent")
+        request.setValue("PlanesNearHome/1.33 (Schiphol ground)", forHTTPHeaderField:"User-Agent")
         let token = UUID()
         groundToken = token
         let task = URLSession.shared.dataTask(with:request) { [weak self] data,response,_ in
