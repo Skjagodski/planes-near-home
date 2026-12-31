@@ -16,7 +16,7 @@ When I clicked the blue row for **KLM808** in **Nearest aircraft** a second time
 
 Since **1.27.1**, clicking the blue row again clears the selection. You can also click the yellow plane or helicopter again, click an empty spot on the map or press **Esc** in the main window. The yellow highlight, dashed line, pink dot and flight details disappear and stay off as new positions arrive. Reception and recording continue. To switch directly to another aircraft, just click it.
 
-**[Download Planes Near Home 1.33.1 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.33.1/Planes-Near-Home-1.33.1.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Latest Mac release on GitHub](https://github.com/Skjagodski/planes-near-home/releases/latest)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 11 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.33.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 11 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.33.pdf)**
 
@@ -32,7 +32,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.33.1 includes both eleven-page guides for 1.33 in EB Garamond. Page 10 describes the browser demonstration. Page 11 shows how to replay KLM78W in the app. The playback bar now has its own space below the map so both zoom buttons stay visible. Page 3 uses KLM808 to show how to clear a selection on the map or in the list. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service. Page 7 shows how to search by registration and find all seven recorded passages of PH-AXL.
 
-1. Unzip the download, drag **Planes Near Home** to Applications and open it.
+1. Under **Assets** on the release page, download the **Planes-Near-Home** ZIP. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
 3. Enter latitude first, then longitude in decimal degrees. For example, try 52.31 and 4.77 near Amsterdam Airport Schiphol. Use negative numbers for south and west. A nearby landmark works well. **Change home** lets you save another location and quit. Reopen the app to use it.
 4. Click a plane or a row in the distance-sorted list. **Center on home** brings you back. **Flight info** looks up aircraft details, a possible route and a photo when available.
@@ -57,7 +57,7 @@ The SDRplay decoder recognises ADS-B rotorcraft category A7. Internet data can a
 
 ## From approach to parking at Schiphol
 
-**[Replay KLM78W on the interactive Schiphol map](https://kostverlorenvaart.nl/planes-near-home/schiphol-1.32.html)** · [Download the offline map (HTML)](https://github.com/Skjagodski/planes-near-home/releases/download/v1.32/Schiphol-1.32.html)
+**[Replay KLM78W on the interactive Schiphol map](https://kostverlorenvaart.nl/planes-near-home/schiphol-1.32.html)** · [Download the offline map (HTML)](https://github.com/Skjagodski/planes-near-home/releases/download/v1.33.1/Schiphol-1.32.html)
 
 On 31 December 2026 my SDRplay last heard **KLM78W** (PH-NXX, ICAO 486953) at 11:44:00 CET, at 1,675 ft. At 11:46:16 the same aircraft appeared on the ground in the adsb.lol feed. Its 39 ground positions traced about 7.5 km of taxiing. At 11:56:02 it reported zero knots near [stand A64](https://www.openstreetmap.org/way/1344170292). The map leaves the two-minute gap in reception open.
 
