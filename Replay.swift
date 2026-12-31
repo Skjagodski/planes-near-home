@@ -45,6 +45,7 @@ final class Replay: NSObject, MKMapViewDelegate {
     let live = NSButton(title:"Live",target:nil,action:nil)
     let label = NSTextField(labelWithString:"")
     private let host = NSView()
+    private var aboveBar: NSLayoutConstraint?
     private var screen: MKMapView?
     private var marker: Plane?
     private var timer: Timer?
@@ -80,11 +81,17 @@ final class Replay: NSObject, MKMapViewDelegate {
         host.addSubview(map); host.addSubview(bar)
         map.translatesAutoresizingMaskIntoConstraints = false
         bar.translatesAutoresizingMaskIntoConstraints = false
+        // The live map owns its zoom buttons. Reserve the full bar height
+        // whenever controls are visible, and reclaim it after deselection.
+        aboveBar = map.bottomAnchor.constraint(equalTo:bar.topAnchor)
+        let fullHeight = map.bottomAnchor.constraint(equalTo:host.bottomAnchor)
+        fullHeight.priority = NSLayoutConstraint.Priority(1)
         NSLayoutConstraint.activate([
             map.leadingAnchor.constraint(equalTo:host.leadingAnchor), map.trailingAnchor.constraint(equalTo:host.trailingAnchor),
-            map.topAnchor.constraint(equalTo:host.topAnchor), map.bottomAnchor.constraint(equalTo:host.bottomAnchor),
+            map.topAnchor.constraint(equalTo:host.topAnchor), fullHeight,
             bar.leadingAnchor.constraint(equalTo:host.leadingAnchor),bar.trailingAnchor.constraint(equalTo:host.trailingAnchor),
-            bar.bottomAnchor.constraint(equalTo:host.bottomAnchor),slider.widthAnchor.constraint(greaterThanOrEqualToConstant:110),
+            bar.bottomAnchor.constraint(equalTo:host.bottomAnchor),bar.heightAnchor.constraint(greaterThanOrEqualToConstant:40),
+            slider.widthAnchor.constraint(greaterThanOrEqualToConstant:110),
             play.widthAnchor.constraint(equalToConstant:76),label.widthAnchor.constraint(equalToConstant:230)])
         bar.wantsLayer = true
         bar.appearance = NSAppearance(named:.darkAqua)
@@ -100,6 +107,7 @@ final class Replay: NSObject, MKMapViewDelegate {
         slider.doubleValue = Double(max(0,points.count-1))
         play.isEnabled = points.count > 1
         slider.isEnabled = play.isEnabled
+        aboveBar?.isActive = true
         bar.isHidden = false
         let count = points.count < 2 ? (archive ? "No track" : "Waiting for track") : "\(points.count) positions"
         label.stringValue = "\(call) · \(archive ? "Saved" : "Live") · \(count)"
@@ -109,6 +117,7 @@ final class Replay: NSObject, MKMapViewDelegate {
         pause()
         screen?.delegate = nil
         screen?.removeFromSuperview()
+        aboveBar?.isActive = false
         screen = nil; marker = nil; points = []; bar.isHidden = true
     }
     @objc func back() { reset(); returnLive?() }

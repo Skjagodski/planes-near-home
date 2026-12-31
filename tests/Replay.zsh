@@ -26,6 +26,7 @@ let win = FlightWindow(contentRect:.init(x:0,y:0,width:620,height:460),styleMask
 tracker.window = win
 win.contentView = tracker.replay.attach(tracker.map)
 tracker.map.delegate = tracker
+tracker.map.showsZoomControls = true
 tracker.table.addTableColumn(NSTableColumn(identifier:.init("flight")))
 tracker.table.delegate = tracker; tracker.table.dataSource = tracker
 tracker.airborne.state = .off
@@ -34,7 +35,26 @@ tracker.updateLocal(Date())
 tracker.choose("486953")
 let r = tracker.replay
 precondition(r.points.count == 45)
+func checkLayout(_ replay: Replay) {
+    replay.bar.window!.contentView!.layoutSubtreeIfNeeded()
+    precondition(replay.bar.bounds.height >= 40 && replay.slider.bounds.width >= 110)
+    let maps = replay.bar.superview!.subviews.compactMap { $0 as? MKMapView }
+    precondition(maps.count == (replay.active ? 2 : 1))
+    for map in maps {
+        precondition(map.frame.minY == replay.bar.frame.maxY && map.frame.height > 100)
+    }
+}
+for size in [NSSize(width:590,height:460),NSSize(width:840,height:800)] {
+    win.setContentSize(size)
+    checkLayout(r)
+}
+tracker.clearSelection()
+win.contentView!.layoutSubtreeIfNeeded()
+precondition(r.bar.isHidden && tracker.map.frame == win.contentView!.bounds)
+tracker.choose("486953")
+checkLayout(r)
 r.slider.doubleValue = 7; r.scrub()
+checkLayout(r)
 precondition(r.position?.latitude == samples[7].coordinate.latitude)
 precondition(r.active && r.label.stringValue.contains("Gap"))
 feed(samples.last!)
@@ -55,7 +75,9 @@ precondition(archived.count == 46 && archived.last!.supplement && archived.last!
 book.show()
 book.display(saved[0],samples:archived)
 let h = book.replay
+checkLayout(h)
 h.play.performClick(nil)
+checkLayout(h)
 precondition(h.active && h.playing)
 h.slider.doubleValue = 44; h.scrub()
 precondition(h.index == 44 && !h.playing)
