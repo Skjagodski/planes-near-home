@@ -339,7 +339,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     }
     func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
         let renderer = MKPolylineRenderer(overlay:overlay)
-        renderer.strokeColor = (overlay as? MKPolyline)?.title == "adsb.lol" ? .systemOrange : .systemTeal; renderer.lineWidth = 3
+        renderer.strokeColor = (overlay as? MKPolyline)?.title == "Internet ground" ? .systemOrange : .systemTeal; renderer.lineWidth = 3
         return renderer
     }
     func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {

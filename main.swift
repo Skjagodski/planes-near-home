@@ -90,6 +90,7 @@ struct Flight {
     let ground: Bool, seen: Double
     var rotorCategory = false
     var supplemental = false
+    var groundSource: GroundSource?
     var isHelicopter: Bool {
         rotorCategory || Rotorcraft.isHLP(hex, registration) ||
         Rotorcraft.lifeliner(call) != nil || Rotorcraft.types.contains(type.uppercased())
@@ -109,7 +110,7 @@ struct Flight {
     var km: Double { distance(coordinate) }
 }
 func parse(_ data: Data) throws -> [Flight] {
-    guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any], let rows = root["ac"] as? [[String: Any]] else { throw NSError(domain: "Flight data", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unexpected data format."]) }
+    guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any], let rows = (root["ac"] ?? root["aircraft"]) as? [[String: Any]] else { throw NSError(domain: "Flight data", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unexpected data format."]) }
     var ids = Set<String>()
     return rows.compactMap { row -> Flight? in
         guard let hex = row["hex"] as? String, !hex.isEmpty, ids.insert(hex).inserted,
@@ -324,8 +325,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     var hybrid = false
     var groundRequest: URLSessionDataTask?
     var groundToken = UUID()
-    var nextGround = Date.distantPast
-    var groundNote = ""
+    var groundFeeds = GroundFeeds()
     var receiver: SDRplay?
     var localURL: URL?
     var localOffset: UInt64 = 0
@@ -688,7 +688,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
             let recent = radio.lastReport.map { " · \(max(0,Int(now.timeIntervalSince($0)))) s ago" } ?? ""
             age.stringValue = "\(radio.message)\n\(radio.count) ADS-B messages\(recent)"
             if hybrid {
-                let note = airborne.state == .on ? "Ground feed paused" : (groundNote.isEmpty ? "Checking Schiphol ground…" : groundNote)
+                let note = airborne.state == .on ? "Ground feed paused" : groundFeeds.status(now)
                 age.stringValue += "\n" + note
             }
             if CommandLine.arguments.contains("--diagnostics") { writeDiagnostics() }
@@ -724,7 +724,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.33 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.34 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
@@ -782,7 +782,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
             }
             if coords.count >= 2 {
                 let line = MKPolyline(coordinates: coords, count: coords.count)
-                if supplemental { line.title = "adsb.lol" }
+                if supplemental { line.title = "Internet ground" }
                 lines[id] = line
                 map.addOverlay(line)
             }
@@ -890,7 +890,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         infoButton.isEnabled = selection != nil
         updatePassageMarker()
         guard let id = selection, let f = listed.first(where:{$0.hex == id}) else { return }
-        let height = f.ground ? f.groundLabel + (f.supplemental ? " · adsb.lol" : "") : f.altitude.map { String(format:"Altitude: %.0f m above sea level",$0*0.3048) } ?? "Altitude unknown"
+        let height = f.ground ? f.groundLabel + (f.supplemental ? " · " + (f.groundSource?.rawValue ?? "Internet") : "") : f.altitude.map { String(format:"Altitude: %.0f m above sea level",$0*0.3048) } ?? "Altitude unknown"
         let speed = f.speed.map { String(format:"Speed: %.0f km/h",$0*1.852) } ?? "Speed unknown"
         let course = f.track.map { String(format:"Track: %.0f°",$0) } ?? "Track unknown"
         let seconds = Int(f.seen + max(0,Date().timeIntervalSince(localPlanes[f.hex]?.1 ?? fetched ?? Date())))
@@ -974,7 +974,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
             renderer.lineWidth = 2
             renderer.lineDashPattern = [5,5]
         } else {
-            renderer.strokeColor = (overlay as? MKPolyline)?.title == "adsb.lol" ? .systemOrange : .systemTeal
+            renderer.strokeColor = (overlay as? MKPolyline)?.title == "Internet ground" ? .systemOrange : .systemTeal
             renderer.lineWidth = 3
         }
         return renderer

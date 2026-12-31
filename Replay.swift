@@ -28,7 +28,7 @@ struct ReplayPoint {
             if end > start {
                 let coords = points[start...end].map(\.coordinate)
                 let line = MKPolyline(coordinates:coords,count:coords.count)
-                if points[start].supplement { line.title = "adsb.lol" }
+                if points[start].supplement { line.title = "Internet ground" }
                 result.append(line)
             }
             start = end+1
@@ -186,7 +186,7 @@ final class Replay: NSObject, MKMapViewDelegate {
     }
     func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
         let r = MKPolylineRenderer(overlay:overlay)
-        r.strokeColor = (overlay as? MKPolyline)?.title == "adsb.lol" ? .systemOrange : .systemTeal
+        r.strokeColor = (overlay as? MKPolyline)?.title == "Internet ground" ? .systemOrange : .systemTeal
         r.lineWidth = 3
         return r
     }

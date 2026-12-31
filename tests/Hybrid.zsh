@@ -74,6 +74,69 @@ tracker.mergeGround(ground,now:start.addingTimeInterval(35))
 tracker.updateLocal(start.addingTimeInterval(35))
 precondition(!tracker.planes[taxi.hex]!.flight.ground && tracker.planes.count == 1)
 print("PASS: ICAO merge, filter, radio priority, timestamp, expiry, archive isolation, takeoff")
+var feeds = GroundFeeds()
+precondition(feeds.due(start) == .lol)
+feeds.failed(.lol,code:429,retryAfter:nil,at:start)
+precondition(feeds.due(start) == .fi && feeds.status(start).contains("01:00:00"))
+feeds.received(.fi,at:start)
+precondition(feeds.due(start.addingTimeInterval(14)) == nil)
+precondition(feeds.due(start.addingTimeInterval(15)) == .fi)
+precondition(feeds.status(start.addingTimeInterval(1)).contains("00:59:59"))
+feeds.failed(.fi,code:503,retryAfter:"120",at:start)
+precondition(feeds.due(start.addingTimeInterval(119)) == nil && feeds.due(start.addingTimeInterval(120)) == .fi)
+precondition(feeds.status(start).contains("00:02:00"))
+precondition(feeds.due(start.addingTimeInterval(3600)) == .lol)
+feeds.received(.lol,at:start.addingTimeInterval(3600))
+precondition(feeds.status(start.addingTimeInterval(3600)) == "Schiphol ground · adsb.lol")
+feeds.failed(.lol,code:429,retryAfter:"Thu, 01 Jan 1970 00:03:00 GMT",at:Date(timeIntervalSince1970:0))
+precondition(feeds.status(Date(timeIntervalSince1970:1)).contains("00:02:59"))
+let fiData = Data(String(decoding:snapshot(),as:UTF8.self).replacingOccurrences(of:"\"ac\"",with:"\"aircraft\"").utf8)
+let fiRows = try Schiphol.positions(fiData,now:start,source:.fi)
+precondition(fiRows.count == 1 && fiRows.first?.0.groundSource == .fi)
+print("PASS: failover, both cooldowns, Retry-After seconds/date, countdown, primary recovery, adsb.fi schema")
+if CommandLine.arguments.contains("--live-fi") {
+    tracker.localPlanes.removeAll()
+    tracker.supplementalTracks.removeAll()
+    tracker.tracks.removeAll()
+    tracker.updateLocal(Date())
+    tracker.hybrid = true
+    tracker.receiver = MainActor.assumeIsolated { SDRplay() } // No start() and no USB access.
+    tracker.groundFeeds.failed(.lol,code:429,retryAfter:nil,at:Date())
+    for i in 1...3 {
+        tracker.pollGround(Date())
+        let timeout = Date().addingTimeInterval(16)
+        while tracker.groundRequest != nil && Date() < timeout {
+            RunLoop.main.run(until:Date().addingTimeInterval(0.1))
+        }
+        tracker.tick()
+        print(tracker.age.stringValue)
+        precondition(tracker.age.stringValue.contains("adsb.fi") && tracker.age.stringValue.contains("retry "))
+        let visible = tracker.planes.values.filter { $0.flight.groundSource == .fi && $0.flight.symbolColor(selected:false) == NSColor.systemOrange }
+        print("sample",i,Date(),tracker.groundFeeds.status(Date()),"orange map annotations",visible.count)
+        print("moving tracks",tracker.supplementalLines.keys.compactMap { tracker.planes[$0]?.flight.call }.sorted())
+        fflush(stdout)
+        if i < 3 {
+            let previousStatus = tracker.age.stringValue
+            RunLoop.main.run(until:Date().addingTimeInterval(1.1))
+            tracker.tick()
+            precondition(previousStatus != tracker.age.stringValue)
+            print("tick", tracker.age.stringValue.split(separator:"\n").last ?? "")
+            RunLoop.main.run(until:Date().addingTimeInterval(14.1))
+        }
+    }
+    var moved = 0
+    for (hex,points) in tracker.supplementalTracks {
+        guard let a = points.first, let b = points.last, b.0 > a.0,
+              let flight = tracker.planes[hex]?.flight, flight.groundSource == .fi else { continue }
+        let metres = CLLocation(latitude:a.1.latitude,longitude:a.1.longitude).distance(from:CLLocation(latitude:b.1.latitude,longitude:b.1.longitude))
+        if metres > 25 && tracker.supplementalLines[hex] != nil {
+            print(flight.call, Int(metres), "m in", Int(b.0.timeIntervalSince(a.0)), "s")
+            moved += 1
+        }
+    }
+    precondition(moved > 0)
+    exit(0)
+}
 if CommandLine.arguments.count > 1 {
     let dir = URL(fileURLWithPath:CommandLine.arguments[1])
     let decoder = ADSBDecoder(reference:home)
