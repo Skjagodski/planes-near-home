@@ -8,7 +8,7 @@ When I clicked the blue row for **KLM808** in **Nearest aircraft** a second time
 
 Since **1.27.1**, clicking the blue row again clears the selection. You can also click the yellow plane or helicopter again, click an empty spot on the map or press **Esc** in the main window. The yellow highlight, dashed line, pink dot and flight details disappear and stay off as new positions arrive. Reception and recording continue. To switch directly to another aircraft, just click it.
 
-**[Download Planes Near Home 1.30 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.30/Planes-Near-Home-1.30.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.32 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.32/Planes-Near-Home-1.32.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 7 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.27.2.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 7 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.27.2.pdf)**
 
@@ -22,7 +22,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 ## Getting started
 
-Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.30 includes both guides for offline use. Page 3 uses KLM808 to show how to clear a selection on the map or in the list. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service. Page 7 shows how to search by registration and find all seven recorded passages of PH-AXL.
+Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.32 includes both guides for offline use. Page 3 uses KLM808 to show how to clear a selection on the map or in the list. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service. Page 7 shows how to search by registration and find all seven recorded passages of PH-AXL.
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
@@ -45,7 +45,24 @@ A side-view helicopter symbol marks recognised helicopters. A small dot on the r
 
 For example, **LIFELN1** is the callsign for Lifeliner 1. The aircraft with code **486A30** is **PH-HLP**, an Airbus H135 operated by ANWB Medical Air Assistance. Double-click the saved passage or select **Flight info…** for details and, when available, a photo. The callsign alone does not identify a particular airframe or the reason for a flight.
 
-The SDRplay decoder recognises ADS-B rotorcraft category A7. Internet data can also supply a helicopter type code. Known Lifeliner callsigns and the PH-HLP identifier work with all three sources, including CSV logs. With insufficient identification data, the standard aircraft symbol remains.
+The SDRplay decoder recognises ADS-B rotorcraft category A7. Internet data can also supply a helicopter type code. Known Lifeliner callsigns and the PH-HLP identifier work with all sources, including CSV logs. With insufficient identification data, the standard aircraft symbol remains.
+
+## From approach to parking at Schiphol
+
+**[Replay KLM78W on the interactive Schiphol map](https://kostverlorenvaart.nl/planes-near-home/schiphol-1.32.html)** · [Download the offline map (HTML)](https://github.com/Skjagodski/planes-near-home/releases/download/v1.32/Schiphol-1.32.html)
+
+On 31 December 2026 my SDRplay last heard **KLM78W** (PH-NXX, ICAO 486953) at 11:44:00 CET, at 1,675 ft. At 11:46:16 the same aircraft appeared on the ground in the adsb.lol feed. Its 39 ground positions traced about 7.5 km of taxiing. At 11:56:02 it reported zero knots near [stand A64](https://www.openstreetmap.org/way/1344170292). The map leaves the two-minute gap in reception open.
+
+Drag the slider or step through the reports with the arrows. **Overzicht** shows the approach and **Inzoomen** shows the last few metres. Try **KLM706** near E3 and **KLM924** near D54 as well. The Dutch replay uses recorded positions and [OpenStreetMap](https://www.openstreetmap.org/copyright) stand locations. It cannot confirm an official gate assignment.
+
+### Using the combined feed in 1.32
+
+1. Choose **SDRplay + Schiphol ground**. This clears **Airborne only**. The SDRplay supplies the airborne positions and takes priority when local ground reports are available.
+2. Every 15 seconds the app asks [adsb.lol](https://www.adsb.lol/) for traffic within five nautical miles of Schiphol. It uses only fresh ground positions and matches the ICAO address to keep one symbol per aircraft. The request uses the airport coordinates, keeping your home location private.
+3. Ground symbols are orange. The orange track shows internet positions, while the turquoise track shows local reception. Click a supplemented aircraft in **Nearest aircraft** to zoom in. The selected aircraft keeps its yellow ring.
+4. Check **Airborne only** to pause the supplement. Choose **SDRplay RSP1B** for local reception alone. The local decoder now also reads ADS-B surface messages (types 5–8). Coverage at ground level varies.
+
+Supplemental positions fade after 20 seconds and disappear after 75 seconds without an update. Only local observations enter the **Passages…** archive in this mode. If the internet feed fails, radio reception continues.
 
 ## How recent is a position?
 
@@ -103,7 +120,7 @@ Version 1.21 adds **SDRplay RSP1B** as a separate source. The RSP1B receives air
 3. Watch the ADS-B message counter. A plane appears after two matching airborne position messages arrive within ten seconds. The six-character aircraft address may appear before the callsign. A position can stay in the list for up to ten minutes. Check its age before interpreting the map.
 4. Leave **SDRplay RSP1B** selected. Connect the iCOM to [SDR-Receiver](https://ham-radio-apps.com/sdr-receiver/) and recall an airband memory. The SDRplay keeps tracking aircraft while you listen to Schiphol on the iCOM.
 
-The RSP1B supplies positions directly over USB without an internet flight feed. The app uses a local encrypted WebSocket with a fresh certificate and password for each session. SDRconnect listens on a temporary TCP port on all network interfaces. Planes Near Home connects over loopback. The app decodes airborne DF17 messages and stores passages locally. No Python installation is needed.
+In **SDRplay RSP1B** mode the receiver supplies positions directly over USB without an internet flight feed. The app uses a local encrypted WebSocket with a fresh certificate and password for each session. SDRconnect listens on a temporary TCP port on all network interfaces. Planes Near Home connects over loopback. The app decodes airborne and surface DF17 messages and stores passages locally. No Python installation is needed.
 
 ### Two receivers by the window
 

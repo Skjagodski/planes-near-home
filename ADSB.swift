@@ -76,6 +76,23 @@ private struct CPR {
         return Int(floor(2 * .pi / acos(1 - (1 - cos(.pi / 30)) / (cosine * cosine))))
     }
 
+    // A single surface frame is unambiguous within 45 NM of the receiver.
+    // Use the nearest cell on the 90-degree grid, never an airborne CPR pair.
+    func surface(near ref: CLLocationCoordinate2D) -> CLLocationCoordinate2D? {
+        guard CLLocationCoordinate2DIsValid(ref) else { return nil }
+        func nearest(_ origin: Double, _ fraction: Double, _ zones: Int) -> Double {
+            let step = 90 / Double(max(1, zones - (odd ? 1 : 0)))
+            return step * (floor(origin / step - fraction + 0.5) + fraction)
+        }
+        let latitude = nearest(ref.latitude, lat, 60)
+        guard abs(latitude) <= 90 else { return nil }
+        let raw = nearest(ref.longitude, lon, zones(latitude))
+        let longitude = raw > 180 ? raw - 360 : raw < -180 ? raw + 360 : raw
+        let point = CLLocation(latitude: latitude, longitude: longitude)
+        guard point.distance(from: CLLocation(latitude: ref.latitude, longitude: ref.longitude)) <= 45 * 1852 else { return nil }
+        return point.coordinate
+    }
+
     // Global airborne Compact Position Reporting, using the newest frame's grid.
     func position(with previous: CPR) -> CLLocationCoordinate2D? {
         guard previous.odd != odd, (0...10).contains(time.timeIntervalSince(previous.time)) else { return nil }
@@ -99,7 +116,24 @@ private struct CPR {
 }
 
 final class ADSBDecoder {
+    private let reference: CLLocationCoordinate2D?
+    init(reference: CLLocationCoordinate2D? = nil) { self.reference = reference }
+
+    // Lower bound in knots for each ADS-B movement bin.
+    static func movement(_ code: Int) -> Double? {
+        switch code {
+        case 1...8: return Double(code - 1) / 8
+        case 9...12: return 1 + Double(code - 9) / 4
+        case 13...38: return 2 + Double(code - 13) / 2
+        case 39...93: return 15 + Double(code - 39)
+        case 94...108: return 70 + Double(code - 94) * 2
+        case 109...124: return 100 + Double(code - 109) * 5
+        default: return nil
+        }
+    }
+
     private struct Aircraft {
+        var vehicle = false
         var call: String?
         var rotorCategory = false
         var speed: Double?
@@ -114,6 +148,7 @@ final class ADSBDecoder {
     private static let alphabet = Array("#ABCDEFGHIJKLMNOPQRSTUVWXYZ##### ###############0123456789######")
 
     func decode(_ bytes: [UInt8], at now: Date) -> Flight? {
+        guard bytes.count == 14 else { return nil }
         if now.timeIntervalSince(cleanup) > 60 {
             aircraft = aircraft.filter { now.timeIntervalSince($0.value.last) < 600 }
             cleanup = now
@@ -132,6 +167,8 @@ final class ADSBDecoder {
             return value
         }
         if (1...4).contains(type) {
+            // Category set C includes airport vehicles and obstacles.
+            state.vehicle = type == 2 && bits(38,40) != 0
             if type == 4 && bits(38,40) == 7 { state.rotorCategory = true }
             let name = String(stride(from: 41, through: 83, by: 6).map {
                 Self.alphabet[bits($0,$0+5)]
@@ -151,8 +188,19 @@ final class ADSBDecoder {
             state.velocityTime = now
             return nil
         }
-        guard (9...18).contains(type) || (20...22).contains(type) else { return nil }
+        let surface = (5...8).contains(type)
+        guard surface || (9...18).contains(type) || (20...22).contains(type) else { return nil }
         let frame = CPR(time: now, lat: Double(bits(55,71))/131072, lon: Double(bits(72,88))/131072, odd: bits(54,54) == 1)
+        if surface {
+            state.even = nil
+            state.odd = nil
+            state.velocityTime = .distantPast
+            guard !state.vehicle, let reference, let position = frame.surface(near: reference) else { return nil }
+            let course = bits(45,45) == 1 ? Double(bits(46,52)) * 360 / 128 : nil
+            return Flight(hex: id, call: state.call ?? id, registration: id, type: "ADS-B",
+                          coordinate: position, altitude: nil, speed: Self.movement(bits(38,44)),
+                          track: course, climb: nil, ground: true, seen: 0, rotorCategory: state.rotorCategory)
+        }
         if frame.odd { state.odd = frame } else { state.even = frame }
         guard let other = frame.odd ? state.even : state.odd,
               let position = frame.position(with: other) else { return nil }

@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import CoreLocation
 
 // SDRconnect listens on all interfaces. Use a fresh private certificate and
 // credentials for each run, and accept only that certificate on loopback.
@@ -33,14 +34,14 @@ private final class LocalTrust: NSObject, URLSessionDelegate {
     private let password = UUID().uuidString
     private let program = "/Applications/SDRconnect.app/Contents/MacOS/SDRconnect_headless"
 
-    func start() {
+    func start(reference: CLLocationCoordinate2D) {
         guard FileManager.default.isExecutableFile(atPath: program) else {
             message = "Install SDRconnect in Applications, then select SDRplay again."
             return
         }
         worker = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
-            do { try await self.run() }
+            do { try await self.run(reference: reference) }
             catch {
                 await MainActor.run {
                     if self.worker != nil { self.fail(error.localizedDescription) }
@@ -97,7 +98,7 @@ private final class LocalTrust: NSObject, URLSessionDelegate {
         return try Data(contentsOf: folder.appendingPathComponent("cert.der"))
     }
 
-    nonisolated private func run() async throws {
+    nonisolated private func run(reference: CLLocationCoordinate2D) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let trust = LocalTrust(try prepareTLS(folder))
@@ -175,7 +176,7 @@ private final class LocalTrust: NSObject, URLSessionDelegate {
         }
         try await send("iq_stream_enable","","true")
         let receiver = ModeSReceiver()
-        let decoder = ADSBDecoder()
+        let decoder = ADSBDecoder(reference: reference)
         var lastUpdate = Date.distantPast
         var latest: Date?
         while !Task.isCancelled {

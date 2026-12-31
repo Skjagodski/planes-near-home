@@ -89,6 +89,7 @@ struct Flight {
     let altitude: Double?, speed: Double?, track: Double?, climb: Double?
     let ground: Bool, seen: Double
     var rotorCategory = false
+    var supplemental = false
     var isHelicopter: Bool {
         rotorCategory || Rotorcraft.isHLP(hex, registration) ||
         Rotorcraft.lifeliner(call) != nil || Rotorcraft.types.contains(type.uppercased())
@@ -97,6 +98,13 @@ struct Flight {
     var displayType: String {
         if Rotorcraft.isHLP(hex, registration) { return "H135" }
         return isHelicopter && ["ADS-B","Unknown"].contains(type) ? "Helicopter" : type
+    }
+    var groundLabel: String {
+        if let speed { return speed > 0 ? "Moving on ground" : "Stopped on ground" }
+        return "On the ground"
+    }
+    func symbolColor(selected: Bool) -> NSColor {
+        ground ? .systemOrange : (selected ? .systemYellow : .systemCyan)
     }
     var km: Double { distance(coordinate) }
 }
@@ -143,7 +151,7 @@ final class PlaneView: MKAnnotationView {
     required init?(coder: NSCoder) { fatalError() }
     // Keep the side profile upright. The small rim marker shows ground track.
     private func drawHelicopter(_ flight: Flight) {
-        let ink = chosen ? NSColor.systemYellow : NSColor.systemCyan
+        let ink = flight.symbolColor(selected: chosen)
         ink.setFill(); ink.setStroke()
         if let track = flight.track {
             let angle = CGFloat(track) * .pi / 180
@@ -199,7 +207,7 @@ final class PlaneView: MKAnnotationView {
             let shape: [(CGFloat,CGFloat)] = [(0,15),(-3,4),(-13,-1),(-13,-4),(-3,-2),(-2,-10),(-6,-13),(0,-10),(6,-13),(2,-10),(3,-2),(13,-4),(13,-1),(3,4)]
             path.move(to: NSPoint(x: shape[0].0, y: shape[0].1))
             for p in shape.dropFirst() { path.line(to: NSPoint(x:p.0,y:p.1)) }; path.close()
-            (chosen ? NSColor.systemYellow : NSColor.systemCyan).setFill(); path.fill()
+            plane.flight.symbolColor(selected: chosen).setFill(); path.fill()
         }
         NSGraphicsContext.restoreGraphicsState()
         if faded {
@@ -290,6 +298,11 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     let nearby = NSButton(checkboxWithTitle: "Within 15 km only", target: nil, action: nil)
     var flights: [Flight] = [], listed: [Flight] = [], planes: [String:Plane] = [:], selection: String?
     var fetched: Date?, nextFetch = Date.distantPast, inFlight = false, failure: String?
+    var hybrid = false
+    var groundRequest: URLSessionDataTask?
+    var groundToken = UUID()
+    var nextGround = Date.distantPast
+    var groundNote = ""
     var receiver: SDRplay?
     var localURL: URL?
     var localOffset: UInt64 = 0
@@ -306,6 +319,8 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     }()
     var tracks: [String:[(Date, CLLocationCoordinate2D)]] = [:]
     var trackLines: [String:MKPolyline] = [:]
+    var supplementalTracks: [String:[(Date, CLLocationCoordinate2D)]] = [:]
+    var supplementalLines: [String:MKPolyline] = [:]
     var timer: Timer?, ray: MKPolyline?
     let refresh = NSButton(title: "Refresh", target: nil, action: nil)
     var fixtureMode = false
@@ -339,6 +354,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         let homeControls = NSStackView(views:[center,radioButton]);homeControls.orientation = .horizontal;homeControls.spacing = 10
         let ranges = NSSegmentedControl(labels:["Local","City","Region"], trackingMode:.selectOne,target:self,action:#selector(rangeChanged(_:))); ranges.selectedSegment = 1
         nearby.target = self; nearby.action = #selector(filterChanged)
+        airborne.toolTip = "Uncheck to include ground traffic. Orange symbols show positions on the ground."
         airborne.target = self; airborne.action = #selector(filterChanged); airborne.state = .on
         refresh.target = self; refresh.action = #selector(requestRefresh)
         status.font = .systemFont(ofSize:12); status.maximumNumberOfLines = 2
@@ -351,7 +367,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         table.action = #selector(frameClickedFlight)
         let column = NSTableColumn(identifier:NSUserInterfaceItemIdentifier("flight")); column.width = 288; table.addTableColumn(column); table.headerView = nil; table.rowHeight = 48; table.delegate = self; table.dataSource = self; table.allowsEmptySelection = true; table.usesAlternatingRowBackgroundColors = true; scroll.documentView = table
         credit.font = .systemFont(ofSize:11); credit.textColor = .secondaryLabelColor
-        source.addItems(withTitles:["Internet · adsb.lol","My antenna","Choose another antenna log…","SDRplay RSP1B"]); source.target=self; source.action=#selector(changeSource)
+        source.addItems(withTitles:["Internet · adsb.lol","My antenna","Choose another antenna log…","SDRplay RSP1B","SDRplay + Schiphol ground"]); source.target=self; source.action=#selector(changeSource)
         for view in [title,address,homeControls,source,ranges,airborne,nearby,tools,status,age,line,detail,heading,scroll,credit] as [NSView] { panel.addArrangedSubview(view) }
         for view in [status,age,line,detail,scroll,credit] as [NSView] { view.widthAnchor.constraint(equalTo:panel.widthAnchor,constant:-36).isActive = true }
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant:130).isActive = true
@@ -364,7 +380,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
             fixtureMode = true
             do { flights = try parse(Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[index+1]))); fetched = Date(); updateFlights(); status.stringValue = "TEST DATA — recorded positions"; if let flight = listed.first { choose(flight.hex) } } catch { status.stringValue = error.localizedDescription }
         } else if UserDefaults.standard.bool(forKey: "useSDRplay") {
-            source.selectItem(at: 3)
+            source.selectItem(at: UserDefaults.standard.bool(forKey:"schipholGround") ? 4 : 3)
             changeSource()
         } else if (UserDefaults.standard.object(forKey: "useOwnAntenna") as? Bool)
                     ?? (UserDefaults.standard.data(forKey: "antennaLogBookmark") != nil) {
@@ -429,7 +445,13 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     func setRange(_ meters: Double) { map.setRegion(MKCoordinateRegion(center:home,latitudinalMeters:meters,longitudinalMeters:meters),animated:true) }
     @objc func centerHome() { map.setCenter(home,animated:true) }
     @objc func rangeChanged(_ sender: NSSegmentedControl) { setRange([7000.0,20000.0,45000.0][sender.selectedSegment]) }
-    @objc func filterChanged() { updateFlights() }
+    @objc func filterChanged() {
+        if hybrid {
+            if airborne.state == .on { stopSupplement() }
+            else { pollGround(Date()) }
+        }
+        updateFlights()
+    }
     func newestLog(in folder: URL, saved: URL?) -> URL? {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey]
         var candidates = Set<URL>()
@@ -454,7 +476,8 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     @objc func changeSource() {
         var url: URL?
         let browse = source.indexOfSelectedItem == 2
-        let useSDRplay = source.indexOfSelectedItem == 3
+        let supplement = source.indexOfSelectedItem == 4
+        let useSDRplay = source.indexOfSelectedItem == 3 || supplement
         if !useSDRplay && source.indexOfSelectedItem != 0 {
             let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Containers/de.roskosch.sdr-receiver/Data/Documents")
             var stale = false
@@ -475,7 +498,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
                 panel.accessoryView = path
                 panel.directoryURL = candidate.deletingLastPathComponent()
                 guard panel.runModal() == .OK, let chosen = panel.url else {
-                    source.selectItem(at: receiver != nil ? 3 : (localURL == nil ? 0 : 1))
+                    source.selectItem(at: receiver != nil ? (hybrid ? 4 : 3) : (localURL == nil ? 0 : 1))
                     return
                 }
                 url = chosen
@@ -485,10 +508,27 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
                 UserDefaults.standard.set(data, forKey: "antennaLogBookmark")
             }
         }
+        stopSupplement()
+        hybrid = supplement
+        UserDefaults.standard.set(hybrid, forKey:"schipholGround")
+        if hybrid { airborne.state = .off }
+        // Changing only the ground feed must not restart the radio.
+        if useSDRplay && receiver != nil {
+            if !hybrid {
+                supplementalTracks.removeAll()
+                for (id,entry) in localPlanes where entry.0.supplemental {
+                    localPlanes.removeValue(forKey:id)
+                    tracks.removeValue(forKey:id)
+                }
+            }
+            updateLocal(Date())
+            pollGround(Date())
+            return
+        }
         receiver?.stop()
         receiver = nil
         UserDefaults.standard.set(useSDRplay, forKey: "useSDRplay")
-        closest.removeAll(); tracks.removeAll()
+        closest.removeAll(); tracks.removeAll(); supplementalTracks.removeAll()
         UserDefaults.standard.set(url != nil, forKey: "useOwnAntenna")
         localURL = url
         credit.isHidden = url != nil || useSDRplay
@@ -550,15 +590,28 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         if let previous = localPlanes[id], received.timeIntervalSince(previous.1) >= 600 {
             closest.removeValue(forKey: id)
         }
-        if flight.km < (closest[id]?.km ?? .infinity) {
+        if !flight.supplemental && flight.km < (closest[id]?.km ?? .infinity) {
             closest[id] = (flight.km, received, flight.coordinate)
         }
-        passages.record(flight, at:received)
+        if !flight.supplemental { passages.record(flight, at:received) }
         localPlanes[id] = (flight,received)
-        if let last = tracks[id]?.last, last.1.latitude == flight.coordinate.latitude, last.1.longitude == flight.coordinate.longitude {
-            tracks[id]?.removeLast()
+        // A missing part of the approach is not a straight taxiway. Keep
+        // segments from different sources separate, including after takeoff.
+        func appendPoint(_ points: inout [(Date,CLLocationCoordinate2D)]) {
+            if let last = points.last, last.1.latitude == flight.coordinate.latitude,
+               last.1.longitude == flight.coordinate.longitude { points.removeLast() }
+            points.append((received,flight.coordinate))
         }
-        tracks[id, default: []].append((received,flight.coordinate))
+        if flight.supplemental {
+            if let last = supplementalTracks[id]?.last, received.timeIntervalSince(last.0) > 45 {
+                supplementalTracks[id] = []
+            }
+            appendPoint(&supplementalTracks[id,default:[]])
+        } else {
+            if let last = supplementalTracks[id]?.last,
+               last.0 > (tracks[id]?.last?.0 ?? .distantPast) { tracks[id] = [] }
+            appendPoint(&tracks[id,default:[]])
+        }
     }
 
     func startReceiver() {
@@ -567,21 +620,26 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         radio.onPosition = { [weak self] flight, date in
             self?.recordLocal(flight, at: date, now: Date())
         }
-        radio.start()
+        radio.start(reference: home)
         age.stringValue = radio.message
         status.stringValue = "Waiting for new ADS-B positions…"
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopSupplement()
         receiver?.stop()
     }
 
     func updateLocal(_ now: Date) {
-        localPlanes = localPlanes.filter { now.timeIntervalSince($0.value.1) < 600 }
+        localPlanes = localPlanes.filter { now.timeIntervalSince($0.value.1) < ($0.value.0.supplemental ? Schiphol.lifetime : 600) }
         closest = closest.filter { localPlanes[$0.key] != nil }
         tracks = tracks.compactMapValues { points in
             let recent = points.filter { now.timeIntervalSince($0.0) < 600 }
             return recent.isEmpty ? nil : recent
+        }
+        supplementalTracks = supplementalTracks.compactMapValues { points in
+            guard let last = points.last, now.timeIntervalSince(last.0) < Schiphol.lifetime else { return nil }
+            return points.filter { now.timeIntervalSince($0.0) < 600 }
         }
         flights = localPlanes.values.map { $0.0 }.sorted { $0.km < $1.km }
         fetched = now; updateFlights()
@@ -595,9 +653,14 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
                 startReceiver()
                 return
             }
+            pollGround(now)
             updateLocal(now)
             let recent = radio.lastReport.map { " · \(max(0,Int(now.timeIntervalSince($0)))) s ago" } ?? ""
             age.stringValue = "\(radio.message)\n\(radio.count) ADS-B messages\(recent)"
+            if hybrid {
+                let note = airborne.state == .on ? "Ground feed paused" : (groundNote.isEmpty ? "Checking Schiphol ground…" : groundNote)
+                age.stringValue += "\n" + note
+            }
             if CommandLine.arguments.contains("--diagnostics") { writeDiagnostics() }
             return
         }
@@ -631,7 +694,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.30 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.32 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
@@ -657,37 +720,49 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         }.resume()
     }
     func updateStatus() {
-        status.stringValue = failure ?? "\(listed.count) aircraft · nearest first"
+        let ground = listed.filter(\.ground).count
+        let summary = ground > 0 ? "\(ground) on ground (orange)" : "nearest first"
+        status.stringValue = failure ?? "\(listed.count) aircraft · \(summary)"
     }
     func updateOpacities(_ now: Date) {
         for (id,plane) in planes {
             let localTime = localPlanes[id]?.1
             guard let stamp = localTime ?? fetched else { continue }
             let age = now.timeIntervalSince(stamp) + plane.flight.seen
-            let opacity = Plane.opacity(age:age, local:localTime != nil)
+            let opacity = plane.flight.supplemental
+                ? CGFloat(min(1,max(0.1,(Schiphol.lifetime - age) / (Schiphol.lifetime - 20))))
+                : Plane.opacity(age:age, local:localTime != nil)
             if opacity != plane.opacity {
                 plane.opacity = opacity
                 map.view(for:plane)?.needsDisplay = true
             }
         }
     }
+    private func syncLines(_ existing: [String:MKPolyline], _ tracks: [String:[(Date,CLLocationCoordinate2D)]],
+                           visible keys: Set<String>, supplemental: Bool) {
+        var lines = existing
+        for id in Set(lines.keys).union(keys) {
+            let coords = keys.contains(id) ? tracks[id]?.map { $0.1 } ?? [] : []
+            if let old = lines[id] {
+                if old.pointCount == coords.count && coords.enumerated().allSatisfy({ let a = old.points()[$0.offset], b = MKMapPoint($0.element); return a.x == b.x && a.y == b.y }) { continue }
+                map.removeOverlay(old)
+                lines.removeValue(forKey: id)
+            }
+            if coords.count >= 2 {
+                let line = MKPolyline(coordinates: coords, count: coords.count)
+                if supplemental { line.title = "adsb.lol" }
+                lines[id] = line
+                map.addOverlay(line)
+            }
+        }
+        if supplemental { supplementalLines = lines } else { trackLines = lines }
+    }
     func updateFlights() {
         let fresh = fetched.map { Date().timeIntervalSince($0) < 900 } ?? false
         listed = fresh ? flights.filter { (nearby.state != .on || $0.km <= 15) && (airborne.state != .on || !$0.ground) } : []
         let keys = Set(listed.map(\.hex))
-        for id in Set(trackLines.keys).union(keys) {
-            let coords = keys.contains(id) ? tracks[id]?.map { $0.1 } ?? [] : []
-            if let old = trackLines[id] {
-                if old.pointCount == coords.count && coords.enumerated().allSatisfy({ let a = old.points()[$0.offset], b = MKMapPoint($0.element); return a.x == b.x && a.y == b.y }) { continue }
-                map.removeOverlay(old)
-                trackLines.removeValue(forKey: id)
-            }
-            if coords.count >= 2 {
-                let line = MKPolyline(coordinates: coords, count: coords.count)
-                trackLines[id] = line
-                map.addOverlay(line)
-            }
-        }
+        syncLines(trackLines, tracks, visible:keys, supplemental:false)
+        syncLines(supplementalLines, supplementalTracks, visible:airborne.state == .on ? [] : keys, supplemental:true)
         for id in Array(planes.keys) where !keys.contains(id) { if let p = planes.removeValue(forKey:id) { map.removeAnnotation(p) } }
         for flight in listed {
             if let plane = planes[flight.hex] { plane.update(flight); map.view(for:plane)?.needsDisplay = true }
@@ -772,7 +847,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         infoButton.isEnabled = selection != nil
         updatePassageMarker()
         guard let id = selection, let f = listed.first(where:{$0.hex == id}) else { return }
-        let height = f.ground ? "On the ground" : f.altitude.map { String(format:"Altitude: %.0f m above sea level",$0*0.3048) } ?? "Altitude unknown"
+        let height = f.ground ? f.groundLabel + (f.supplemental ? " · adsb.lol" : "") : f.altitude.map { String(format:"Altitude: %.0f m above sea level",$0*0.3048) } ?? "Altitude unknown"
         let speed = f.speed.map { String(format:"Speed: %.0f km/h",$0*1.852) } ?? "Speed unknown"
         let course = f.track.map { String(format:"Track: %.0f°",$0) } ?? "Track unknown"
         let seconds = Int(f.seen + max(0,Date().timeIntervalSince(localPlanes[f.hex]?.1 ?? fetched ?? Date())))
@@ -784,7 +859,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     }
     func numberOfRows(in tableView: NSTableView) -> Int { listed.count }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let f = listed[row], label = NSTextField(labelWithString:"\(f.call)   ·   \(String(format:"%.1f",f.km)) km\n\(f.displayType)  ·  \(f.ground ? "on the ground" : f.altitude.map { String(format:"%.0f m",$0*0.3048) } ?? "altitude unknown")  ·  \(compass(bearing(f.coordinate)))")
+        let f = listed[row], label = NSTextField(labelWithString:"\(f.call)   ·   \(String(format:"%.1f",f.km)) km\n\(f.displayType)  ·  \(f.ground ? f.groundLabel.lowercased() : f.altitude.map { String(format:"%.0f m",$0*0.3048) } ?? "altitude unknown")  ·  \(compass(bearing(f.coordinate)))")
         if let received = localPlanes[f.hex]?.1 {
             let seconds = max(0, Int(Date().timeIntervalSince(received)))
             label.stringValue += " · \(seconds / 60)m \(seconds % 60)s ago"
@@ -794,6 +869,10 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     @objc func frameClickedFlight() {
         guard listed.indices.contains(table.clickedRow) else { return }
         let flight = listed[table.clickedRow]
+        if flight.supplemental {
+            map.setRegion(MKCoordinateRegion(center:flight.coordinate,latitudinalMeters:1400,longitudinalMeters:1400),animated:true)
+            return
+        }
         let origin = MKMapPoint(home)
         let minimumSpan = 1000 * MKMapPointsPerMeterAtLatitude(home.latitude)
         var bounds = MKMapRect(x: origin.x - minimumSpan / 2, y: origin.y - minimumSpan / 2,
@@ -846,7 +925,16 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         choose(plane.flight.hex)
     }
     func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-        let renderer = MKPolylineRenderer(overlay:overlay); if overlay !== ray { renderer.strokeColor = .systemTeal; renderer.lineWidth = 3; return renderer }; renderer.strokeColor = NSColor.systemYellow.withAlphaComponent(0.65); renderer.lineWidth = 2; renderer.lineDashPattern = [5,5]; return renderer
+        let renderer = MKPolylineRenderer(overlay:overlay)
+        if overlay === ray {
+            renderer.strokeColor = NSColor.systemYellow.withAlphaComponent(0.65)
+            renderer.lineWidth = 2
+            renderer.lineDashPattern = [5,5]
+        } else {
+            renderer.strokeColor = (overlay as? MKPolyline)?.title == "adsb.lol" ? .systemOrange : .systemTeal
+            renderer.lineWidth = 3
+        }
+        return renderer
     }
     func writeDiagnostics() {
         let report: [String:Any] = ["messages":receiver?.count ?? 0,"reception":age.stringValue,"count":flights.count,"listed":listed.count,"selected":selection ?? "", "status":status.stringValue,"fetched":fetched?.timeIntervalSince1970 ?? 0,"detail":detail.stringValue]
