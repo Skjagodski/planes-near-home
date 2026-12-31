@@ -8,7 +8,7 @@ When I clicked the blue row for **KLM808** in **Nearest aircraft** a second time
 
 Since **1.27.1**, clicking the blue row again clears the selection. You can also click the yellow plane or helicopter again, click an empty spot on the map or press **Esc** in the main window. The yellow highlight, dashed line, pink dot and flight details disappear and stay off as new positions arrive. Reception and recording continue. To switch directly to another aircraft, just click it.
 
-**[Download Planes Near Home 1.29 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.29/Planes-Near-Home-1.29.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.30 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.30/Planes-Near-Home-1.30.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 7 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.27.2.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 7 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.27.2.pdf)**
 
@@ -22,7 +22,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 ## Getting started
 
-Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.29 includes both guides for offline use. Page 3 uses KLM808 to show how to clear a selection on the map or in the list. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service. Page 7 shows how to search by registration and find all seven recorded passages of PH-AXL.
+Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.30 includes both guides for offline use. Page 3 uses KLM808 to show how to clear a selection on the map or in the list. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service. Page 7 shows how to search by registration and find all seven recorded passages of PH-AXL.
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
@@ -46,6 +46,19 @@ A side-view helicopter symbol marks recognised helicopters. A small dot on the r
 For example, **LIFELN1** is the callsign for Lifeliner 1. The aircraft with code **486A30** is **PH-HLP**, an Airbus H135 operated by ANWB Medical Air Assistance. Double-click the saved passage or select **Flight info…** for details and, when available, a photo. The callsign alone does not identify a particular airframe or the reason for a flight.
 
 The SDRplay decoder recognises ADS-B rotorcraft category A7. Internet data can also supply a helicopter type code. Known Lifeliner callsigns and the PH-HLP identifier work with all three sources, including CSV logs. With insufficient identification data, the standard aircraft symbol remains.
+
+## How recent is a position?
+
+**New in 1.30.** On the live map, aircraft and helicopter symbols gradually fade as their last reported position gets older. With a local receiver, fading starts after five seconds. A new position restores full brightness immediately. The yellow selection ring stays bright. Local symbols disappear after ten minutes as before. Internet mode allows three minutes for the next update before fading begins. Saved tracks in **Passages…** are unchanged.
+
+On 31 December 2026 two arrivals from Istanbul appeared almost on top of each other near Schiphol. Their last recorded positions were about 113 metres apart, but the reports were 2 minutes 34 seconds apart. Replaying the timestamps in 1.30 shows the difference.
+
+| Flight | Aircraft | Last position (CET) | Symbol opacity at 10:48:19 |
+| --- | --- | --- | --- |
+| Turkish Airlines THY8VH | Boeing 777, TC-JJP | 10:44:28 | 40% |
+| Pegasus PGT1251 | Airbus A321neo, TC-RFE | 10:47:02 | 81% |
+
+The distance between the symbols tells you where reception stopped for each aircraft. It does not tell you how close they flew to one another.
 
 ## Flight information and photos
 

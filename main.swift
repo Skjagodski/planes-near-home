@@ -115,6 +115,16 @@ func parse(_ data: Data) throws -> [Flight] {
 final class Plane: NSObject, MKAnnotation {
     @objc dynamic var coordinate: CLLocationCoordinate2D
     var flight: Flight
+    // Historical Passages annotations keep their default full opacity.
+    var opacity: CGFloat = 1
+    static func opacity(age: TimeInterval, local: Bool) -> CGFloat {
+        // Allow normal gaps between position reports, including the internet polling interval.
+        let delay: TimeInterval = local ? 5 : 180
+        let elapsed = max(0, age - delay)
+        if elapsed <= 300 { return 1 - 0.8 * elapsed / 300 }
+        let remaining = (local ? 600.0 : 900.0) - delay - 300
+        return max(0.1, 0.2 - 0.1 * (elapsed - 300) / remaining)
+    }
     var title: String? { flight.call }
     init(_ flight: Flight) { self.flight = flight; coordinate = flight.coordinate }
     func update(_ next: Flight) { flight = next; coordinate = next.coordinate }
@@ -167,6 +177,14 @@ final class PlaneView: MKAnnotationView {
     }
     override func draw(_ dirtyRect: NSRect) {
         guard let plane = annotation as? Plane else { return }
+        // Fade the disc and glyph together, keeping the selection ring legible.
+        let context = NSGraphicsContext.current?.cgContext
+        let faded = plane.opacity < 1
+        if faded {
+            context?.saveGState()
+            context?.setAlpha(plane.opacity)
+            context?.beginTransparencyLayer(auxiliaryInfo:nil)
+        }
         NSColor(calibratedWhite: 0.06, alpha: 0.83).setFill()
         NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2)).fill()
         NSGraphicsContext.saveGraphicsState()
@@ -184,6 +202,10 @@ final class PlaneView: MKAnnotationView {
             (chosen ? NSColor.systemYellow : NSColor.systemCyan).setFill(); path.fill()
         }
         NSGraphicsContext.restoreGraphicsState()
+        if faded {
+            context?.endTransparencyLayer()
+            context?.restoreGState()
+        }
         if chosen { NSColor.systemYellow.setStroke(); let circle = NSBezierPath(ovalIn: bounds.insetBy(dx:1.5,dy:1.5)); circle.lineWidth = 2; circle.stroke() }
     }
 }
@@ -585,6 +607,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
             let seconds = max(0,Int(now.timeIntervalSince(date)))
             age.stringValue = "Received \(seconds/60)m \(seconds%60)s ago\nPosition age is shown for each aircraft."
             if seconds >= 900 && !planes.isEmpty { updateFlights() }
+            else { updateOpacities(now) }
             if selection != nil { updateDetail() }
         }
         refresh.isEnabled = !fixtureMode && !inFlight && now >= nextFetch
@@ -608,7 +631,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.29 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.30 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
@@ -636,6 +659,18 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     func updateStatus() {
         status.stringValue = failure ?? "\(listed.count) aircraft · nearest first"
     }
+    func updateOpacities(_ now: Date) {
+        for (id,plane) in planes {
+            let localTime = localPlanes[id]?.1
+            guard let stamp = localTime ?? fetched else { continue }
+            let age = now.timeIntervalSince(stamp) + plane.flight.seen
+            let opacity = Plane.opacity(age:age, local:localTime != nil)
+            if opacity != plane.opacity {
+                plane.opacity = opacity
+                map.view(for:plane)?.needsDisplay = true
+            }
+        }
+    }
     func updateFlights() {
         let fresh = fetched.map { Date().timeIntervalSince($0) < 900 } ?? false
         listed = fresh ? flights.filter { (nearby.state != .on || $0.km <= 15) && (airborne.state != .on || !$0.ground) } : []
@@ -658,6 +693,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
             if let plane = planes[flight.hex] { plane.update(flight); map.view(for:plane)?.needsDisplay = true }
             else { let plane = Plane(flight); planes[flight.hex] = plane; map.addAnnotation(plane) }
         }
+        updateOpacities(Date())
         table.reloadData()
         if let id = selection, let index = listed.firstIndex(where:{$0.hex == id}) { table.selectRowIndexes(IndexSet(integer:index),byExtendingSelection:false) }
         else if selection != nil { selection = nil; detail.stringValue = fresh ? "Aircraft no longer visible. Select another one." : "Data is over 15 minutes old. Waiting for new positions."; removeRay() }
