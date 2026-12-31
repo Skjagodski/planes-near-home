@@ -59,7 +59,15 @@ for f in [a,b] {
     precondition(mapView.bounds.contains(p))
     precondition(tracker.canClear(at:p,selected:f.hex))
     click(p)
+    tracker.updateFlights()
+    tracker.mapView(mapView,didSelect: PlaneView(annotation: tracker.planes[f.hex],reuseIdentifier:nil))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
     checkReset()
+    mouse(.leftMouseDown,p)
+    tracker.mapView(mapView,didSelect: PlaneView(annotation: tracker.planes[f.hex],reuseIdentifier:nil))
+    mouse(.leftMouseUp,p)
+    precondition(tracker.selection == f.hex)
+    tracker.clearSelection()
 }
 print("PASS repeated aircraft and helicopter clicks")
 tracker.choose(a.hex)
@@ -69,6 +77,31 @@ tracker.mapView(mapView,didSelect: PlaneView(annotation: tracker.planes[b.hex],r
 mouse(.leftMouseUp,otherPoint)
 precondition(tracker.selection == b.hex && tracker.infoButton.isEnabled)
 print("PASS switching to another aircraft")
+tracker.clearSelection()
+let list = tracker.table
+list.frame = NSRect(x:600,y:100,width:290,height:360)
+list.headerView = nil
+list.rowHeight = 48
+list.tableColumns[0].width = 280
+list.target = tracker
+list.action = #selector(App.frameClickedFlight)
+let scroll = NSScrollView(frame:list.frame)
+scroll.documentView = list
+win.contentView!.addSubview(scroll)
+
+list.reloadData()
+win.contentView!.layoutSubtreeIfNeeded()
+func clickRow(_ i:Int) {
+    let point = list.convert(NSPoint(x:80,y:list.rect(ofRow:i).midY),to:nil)
+    click(point)
+}
+for (index,f) in [a,b].enumerated() {
+    tracker.choose(f.hex)
+    tracker.updateFlights()
+    clickRow(index)
+    checkReset()
+}
+print("PASS Nearest aircraft: repeat after refresh for plane and helicopter")
 SWIFT
 xcrun swiftc -module-cache-path "$PWD/build/cache" -swift-version 5 "$stage/main.swift" ADSB.swift SDRplay.swift RouteCheck.swift FlightLookup.swift RouteCompass.swift Passages.swift RadioLink.swift RadioPanel.swift -o "$stage/test"
 "$stage/test"

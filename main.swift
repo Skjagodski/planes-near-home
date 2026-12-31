@@ -191,6 +191,7 @@ final class PlaneView: MKAnnotationView {
 // annotation selection, including clicks on a different aircraft.
 final class FlightWindow: NSWindow {
     weak var tracker: App?
+    private var rowClick: (point: NSPoint, id: String)?
     private var candidate: (point: NSPoint, id: String)?
 
     override func sendEvent(_ event: NSEvent) {
@@ -203,13 +204,34 @@ final class FlightWindow: NSWindow {
             return
         case .leftMouseDown:
             candidate = nil
+            rowClick = nil
+            let point = event.locationInWindow
+            if let id = app.selection, app.isSelectedRow(at: point, id: id),
+               event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+                // Capture only repeat clicks. NSTableView handles new rows normally.
+                rowClick = (point, id)
+                return
+            }
+            if app.map.bounds.contains(app.map.convert(point, from: nil)) {
+                app.clearedPlaneID = nil
+            }
             // Take the snapshot before MapKit can change its selected annotation.
             if let id = app.selection, app.canClear(at: event.locationInWindow, selected: id) {
                 candidate = (event.locationInWindow, id)
             }
         case .leftMouseDragged:
             candidate = nil
+            rowClick = nil
         case .leftMouseUp:
+            if let row = rowClick {
+                rowClick = nil
+                let point = event.locationInWindow
+                if app.selection == row.id, app.isSelectedRow(at: point, id: row.id),
+                   hypot(point.x - row.point.x, point.y - row.point.y) < 4 {
+                    app.clearSelection()
+                }
+                return
+            }
             let click = candidate
             candidate = nil
             super.sendEvent(event)
@@ -585,7 +607,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.27 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.27.1 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
@@ -658,8 +680,17 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard let root = window.contentView else { return nil }
         return root.hitTest(root.superview?.convert(point, from: nil) ?? point)
     }
+    func isSelectedRow(at point: NSPoint, id: String) -> Bool {
+        guard let hit = contentHit(at: point), hit === table || hit.isDescendant(of: table) else { return false }
+        let row = table.row(at: table.convert(point, from: nil))
+        return listed.indices.contains(row) && table.selectedRow == row && listed[row].hex == id
+    }
+    // MapKit may deliver didSelect after mouseUp. Ignore that aircraft until
+    // the next map gesture, even if a position update arrives in between.
+    var clearedPlaneID: String?
     func clearSelection() {
         guard let id = selection else { return }
+        clearedPlaneID = id
         selection = nil
         if let plane = planes[id] {
             (map.view(for: plane) as? PlaneView)?.chosen = false
@@ -769,7 +800,14 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         if let plane = annotation as? Plane { let view = PlaneView(annotation:plane,reuseIdentifier:nil); view.chosen = selection == plane.flight.hex; return view }
         let marker = MKMarkerAnnotationView(annotation:annotation,reuseIdentifier:nil); marker.markerTintColor = .systemOrange; marker.glyphImage = NSImage(systemSymbolName:"house.fill",accessibilityDescription:"Home"); marker.displayPriority = .required; marker.canShowCallout = true; return marker
     }
-    func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) { if let plane = view.annotation as? Plane { choose(plane.flight.hex) } }
+    func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
+        guard let plane = view.annotation as? Plane else { return }
+        if plane.flight.hex == clearedPlaneID {
+            mapView.deselectAnnotation(plane, animated: false)
+            return
+        }
+        choose(plane.flight.hex)
+    }
     func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
         let renderer = MKPolylineRenderer(overlay:overlay); if overlay !== ray { renderer.strokeColor = .systemTeal; renderer.lineWidth = 3; return renderer }; renderer.strokeColor = NSColor.systemYellow.withAlphaComponent(0.65); renderer.lineWidth = 2; renderer.lineDashPattern = [5,5]; return renderer
     }
