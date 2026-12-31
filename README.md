@@ -2,7 +2,11 @@
 
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
-**Clear a selection in 1.27.1.** Click the yellow plane or helicopter on the map again, click its blue row in **Nearest aircraft** again, click an empty spot on the map or press **Esc** in the main window. The yellow highlight, dashed line, closest-point marker and flight details disappear. Reception and recording continue. Click another aircraft to switch directly.
+**Clearing a selection · KLM808**
+
+When I clicked the blue row for **KLM808** in **Nearest aircraft** a second time, nothing happened. I tried clicking the yellow plane on the map. The selection disappeared for a moment, then came straight back.
+
+In **1.27.1**, clicking the blue row again clears the selection. You can also click the yellow plane or helicopter again, click an empty spot on the map or press **Esc** in the main window. The yellow highlight, dashed line, pink dot and flight details disappear and stay off as new positions arrive. Reception and recording continue. To switch directly to another aircraft, just click it.
 
 **[Download Planes Near Home 1.27.1 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.27.1/Planes-Near-Home-1.27.1.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
