@@ -607,7 +607,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.27.1 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.27.2 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false

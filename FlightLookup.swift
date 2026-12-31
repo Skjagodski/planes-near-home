@@ -4,7 +4,7 @@ import Foundation
 struct FlightLookup {
     typealias Fields = [String:Any]
     typealias Fetch = (URLRequest) async -> Data?
-    static let agent = "PlanesNearHome/1.27.1 (+https://github.com/Skjagodski/planes-near-home)"
+    static let agent = "PlanesNearHome/1.27.2 (+https://github.com/Skjagodski/planes-near-home)"
     var aircraft: Fields = [:]
     var sources: [String] = []
     var route: String?
