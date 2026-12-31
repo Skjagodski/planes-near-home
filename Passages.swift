@@ -493,11 +493,12 @@ func flightInfo(hex:String,call supplied:String,received:Date? = nil,flight:Flig
             var merged = response ?? [:]
             merged.removeValue(forKey:"aircraft")
             if !extra.aircraft.isEmpty { merged["aircraft"] = extra.aircraft }
+            if let schedule = extra.callsignSchedule { merged["flightroute"] = schedule }
             // Prefer a dated flight matching the recovered callsign and registration.
             if extra.recoveredCall != nil && extra.route != nil { merged.removeValue(forKey:"flightroute") }
             let info = merged
             let checkRoute = !helicopter && FlightLookup.hasRoute(info["flightroute"] as? [String:Any])
-            RouteCheck.lookup(checkRoute ? observation : nil,call:call.uppercased(),response:info,agent:agent) { check in
+            RouteCheck.lookup(checkRoute ? observation : nil,call:extra.recoveredCall ?? call.uppercased(),response:info,agent:agent) { check in
                 details(info,error,check:check,extra:extra)
             }
         }

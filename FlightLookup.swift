@@ -4,10 +4,11 @@ import Foundation
 struct FlightLookup {
     typealias Fields = [String:Any]
     typealias Fetch = (URLRequest) async -> Data?
-    static let agent = "PlanesNearHome/1.28 (+https://github.com/Skjagodski/planes-near-home)"
+    static let agent = "PlanesNearHome/1.29 (+https://github.com/Skjagodski/planes-near-home)"
     var aircraft: Fields = [:]
     var sources: [String] = []
     var route: String?
+    var callsignSchedule: Fields?
     var recoveredCall: String?
     var callSource: String?
 
@@ -123,11 +124,30 @@ struct FlightLookup {
             }
         }
         let resolved = result.recoveredCall ?? name
-        if !helicopter, resolved != id,
-           result.recoveredCall != nil || !hasRoute(response?["flightroute"] as? Fields),
+        let missing = !hasRoute(response?["flightroute"] as? Fields)
+        guard !helicopter, callsign(resolved,hex:id) != nil,
+              missing || result.recoveredCall != nil else { return result }
+
+        // The combined request can return "unknown aircraft" even for a known route.
+        func schedule() async -> Fields? {
+            let payload = await json("https://api.adsbdb.com/v0/callsign/" + resolved)
+            guard let body = payload["response"] as? Fields,
+                  let route = body["flightroute"] as? Fields, hasRoute(route),
+                  text(route["callsign_icao"] ?? route["callsign"])?.uppercased() == resolved
+            else { return nil }
+            return route
+        }
+        if missing && result.recoveredCall == nil {
+            result.callsignSchedule = await schedule()
+        }
+        if result.callsignSchedule == nil,
            let request = RouteCheck.mapRequest(call:resolved,agent:agent), let html = await fetch(request) {
             result.route = RouteCheck.alternative(html,call:resolved,registration:reg,observed:observed,
                                                   strict:result.recoveredCall != nil)
+        }
+        // Keep the dated match ahead of a generic schedule for recovered callsigns.
+        if missing && result.recoveredCall != nil && result.route == nil {
+            result.callsignSchedule = await schedule()
         }
         return result
     }

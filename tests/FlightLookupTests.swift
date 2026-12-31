@@ -15,6 +15,7 @@ import Foundation
                 case "https://hexdb.io/api/v1/aircraft/486897":
                     precondition(!live.contains("A21N"))
                     return Data(#"{"ModeS":"486897","Registration":"PH-AXL","Type":"A-321neo"}"#.utf8)
+                case "https://api.adsbdb.com/v0/callsign/KLM1214": return nil
                 case "https://map.flights/klm1214": return Data(page.utf8)
                 default: fatalError("unexpected URL")
                 }
@@ -40,6 +41,38 @@ import Foundation
             return nil
         }
         precondition(unknown.route == nil && unknown.sources.isEmpty)
+        let received = ISO8601DateFormatter().date(from:"2026-12-31T09:30:04Z")!
+        let visible = """
+        <h1>KL1031 · KLM1031</h1>
+        <section data-part="number-header"><dt>Callsign</dt><dd>KLM1031</dd><dt>Aircraft</dt><dd>A321neo · PH-AXM</dd><dt>AMS → MAN</dt></section>
+        <section data-part="ends"><div data-end="dep"><h2>Departure · AMS</h2><dt>Observed take-off</dt><dd><time datetime="2026-12-31T09:22:54.641Z">10:22</time></dd></div>
+        <div data-end="arr"><h2>Arrival · MAN</h2><dt>Planned</dt><dd><time datetime="2026-12-31T10:05:00Z">10:05</time></dd></div></section>
+        """
+        let timetable = #"{"response":{"flightroute":{"callsign_icao":"KLM1031","callsign_iata":"KL1031","origin":{"iata_code":"AMS"},"destination":{"iata_code":"MAN"}}}}"#
+        for answer in [timetable, "{}", timetable.replacingOccurrences(of:"KLM1031",with:"KLM1214")] {
+            let lookup = await FlightLookup.supplement(hex:"486898",call:"KLM1031",observed:received,
+                response:nil,localRegistration:"PH-AXM",localType:"A21N",helicopter:false) { request in
+                switch request.url!.absoluteString {
+                case "https://api.adsbdb.com/v0/callsign/KLM1031": return Data(answer.utf8)
+                case "https://map.flights/klm1031":
+                    precondition(answer != timetable)
+                    return Data(visible.utf8)
+                default: fatalError("unexpected URL")
+                }
+            }
+            if answer == timetable {
+                precondition(lookup.callsignSchedule?["callsign_iata"] as? String == "KL1031")
+            } else {
+                precondition(lookup.callsignSchedule == nil && lookup.route == "map.flights · KL1031 · AMS → MAN")
+            }
+        }
+        func mapRoute(_ html:String, _ time:Date, _ registration:String) -> String? {
+            RouteCheck.alternative(Data(html.utf8),call:"KLM1031",registration:registration,observed:time)
+        }
+        precondition(mapRoute(visible,received,"PH-AXL") == nil)
+        precondition(mapRoute(visible,received.addingTimeInterval(-86400),"PH-AXM") == nil)
+        precondition(mapRoute(visible.replacingOccurrences(of:"Arrival · MAN",with:"Arrival · LIS"),received,"PH-AXM") == nil)
+        print("PASS: KLM1031 independent schedule and HTML fallback, rejected wrong callsign, date, registration and airport")
         let stamp = ISO8601DateFormatter().date(from:"2026-12-31T09:11:22Z")!
         let row: FlightLookup.Fields = ["hex":"484f18","flight":"KLM75C  ","r":"PH-BCB","seen":0.1]
         let reply: FlightLookup.Fields = ["now":1798708745500,"ac":[row]]

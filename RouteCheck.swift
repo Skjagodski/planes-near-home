@@ -93,7 +93,31 @@ struct RouteCheck {
             let airports = names.count == 2 ? "\n" + names.joined(separator:" → ") : ""
             return "map.flights · " + number + " · " + a + " → " + b + airports
         }
-        return nil
+        // Some live pages omit JSON-LD. Read only the current flight, never the history table.
+        func between(_ source: String, _ prefix: String, _ suffix: String) -> String? {
+            guard let start = source.range(of:prefix)?.upperBound,
+                  let end = source.range(of:suffix,range:start..<source.endIndex)?.lowerBound else { return nil }
+            return String(source[start..<end])
+        }
+        guard header.contains("<dt>Callsign</dt><dd>" + call + "</dd>"),
+              let title = between(html,"<h1>","</h1>"), title.hasSuffix(" · " + call),
+              let number = title.components(separatedBy:" · ").first,
+              number.range(of:"^[A-Z0-9]{2,8}$",options:.regularExpression) != nil,
+              let ends = between(html,"<section data-part=\"ends\">","</section>"),
+              let dep = between(ends,"<div data-end=\"dep\">","</div>"),
+              let arr = between(ends,"<div data-end=\"arr\">","</div>"),
+              let a = between(dep,"<h2>Departure · ","</h2>"),
+              let b = between(arr,"<h2>Arrival · ","</h2>"),
+              [a,b].allSatisfy({ $0.range(of:"^[A-Z]{3}$",options:.regularExpression) != nil }),
+              header.contains("<dt>" + a + " → " + b + "</dt>") else { return nil }
+        func time(_ block:String, _ label:String) -> Date? {
+            date(between(block,"<dt>" + label + "</dt><dd><time datetime=\"","\""))
+        }
+        guard let start = time(dep,"Observed take-off") ?? time(dep,"Planned"),
+              let end = time(arr,"Observed landing") ?? time(arr,"Estimated arrival") ?? time(arr,"Planned"),
+              end > start, end.timeIntervalSince(start) < 86400,
+              (start...end).contains(observed) else { return nil }
+        return "map.flights · " + number + " · " + a + " → " + b
     }
 
     static func mapRequest(call: String, agent: String) -> URLRequest? {
