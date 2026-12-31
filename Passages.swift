@@ -323,12 +323,44 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
 }
 
 extension PassageBook {
-func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = nil,observation:RouteCheck? = nil) {
+    func localIdentity(hex:String, observed:Date) -> (call:String?, registration:String?) {
+        let id = hex.uppercased(), stamp = observed.timeIntervalSince1970
+        let buffered = pending.reversed().first {
+            $0.flight.hex.uppercased() == id && abs($0.stamp - stamp) < 600 &&
+            FlightLookup.callsign($0.flight.call,hex:id) != nil
+        }
+        var result = (call:FlightLookup.callsign(buffered?.flight.call,hex:id),
+                      registration:pendingRegistrations[id] ?? learned[id])
+        // nearest is the closest point, which may be later than the selected observation.
+        let sql = """
+        SELECT (SELECT call FROM passages p WHERE p.hex=?1 AND p.last>=?2
+          AND (p.nearest<=?2 OR EXISTS (SELECT 1 FROM track_points t
+            WHERE t.hex=p.hex AND t.nearest=p.nearest AND t.stamp<=?2))
+          ORDER BY p.last LIMIT 1), (SELECT registration FROM registrations WHERE hex=?1)
+        """
+        var stmt: OpaquePointer?
+        guard let db, sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK else { return result }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt,1,(id as NSString).utf8String,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self))
+        sqlite3_bind_double(stmt,2,stamp)
+        if sqlite3_step(stmt) == SQLITE_ROW {
+            if let raw = sqlite3_column_text(stmt,0) {
+                result.call = result.call ?? FlightLookup.callsign(String(cString:raw),hex:id)
+            }
+            if let reg = sqlite3_column_text(stmt,1) { result.registration = result.registration ?? String(cString:reg) }
+        }
+        return result
+    }
+
+func flightInfo(hex:String,call supplied:String,received:Date? = nil,flight:Flight? = nil,passage:Passage? = nil,observation:RouteCheck? = nil) {
+    let observed = passage?.time ?? received ?? observation?.observed ?? Date()
+    let direct = FlightLookup.callsign(supplied,hex:hex)
+    let local = direct == nil ? localIdentity(hex:hex,observed:observed) : nil
+    let call = direct ?? local?.call ?? hex
     let hlp = Rotorcraft.isHLP(hex, flight?.registration ?? "")
     let service = Rotorcraft.lifeliner(call)
     let helicopter = hlp || service != nil || flight?.isHelicopter == true || passage?.helicopter == true
     let agent = FlightLookup.agent
-    let observed = passage?.time ?? observation?.observed ?? Date()
     @Sendable func requestFor(_ url: URL) -> URLRequest {
         var request = URLRequest(url:url,timeoutInterval:8)
         request.setValue(agent,forHTTPHeaderField:"User-Agent")
@@ -375,6 +407,7 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
         let message = lines.isEmpty ? (error?.localizedDescription ?? "No matching aircraft or route found.") : lines.joined(separator:"\n")
         let aircraft = response?["aircraft"] as? [String:Any]
         var credits = [String]()
+        if let source = extra.callSource { credits.append("Callsign: " + source) }
         if hlp { credits.append("Aircraft identified by Planes Near Home") }
         if !extra.sources.isEmpty { credits.append("Aircraft: " + extra.sources.joined(separator:" · ")) }
         if let check {
@@ -389,7 +422,8 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
         func present(_ photo: Data?, credit: String? = nil, page: URL? = nil) {
             DispatchQueue.main.async {
                 let alert = NSAlert()
-                alert.messageText = "\(call) · \(hex)"
+                let title = extra.recoveredCall ?? call
+                alert.messageText = title.uppercased() == hex.uppercased() ? hex : title + " · " + hex
                 alert.informativeText = message + (source.isEmpty ? "" : "\n\n" + source)
                 var imageView: NSImageView?
                 if let photo, let image = NSImage(data: photo), image.isValid {
@@ -451,13 +485,16 @@ func flightInfo(hex:String,call:String,flight:Flight? = nil,passage:Passage? = n
         let response = json?["response"] as? [String:Any]
         Task {
             let extra = await FlightLookup.supplement(hex:hex,call:call,observed:observed,response:response,
-                localRegistration:flight?.registration,localType:flight?.type,helicopter:helicopter)
+                localRegistration:flight?.registration,localType:flight?.type,helicopter:helicopter,
+                recoveredLocally:local?.call != nil, savedRegistration:local?.registration ?? passage?.registration)
             if let value = FlightLookup.text(extra.aircraft["registration"]) {
                 DispatchQueue.main.async { self.remember(value, for:hex) }
             }
             var merged = response ?? [:]
             merged.removeValue(forKey:"aircraft")
             if !extra.aircraft.isEmpty { merged["aircraft"] = extra.aircraft }
+            // Prefer a dated flight matching the recovered callsign and registration.
+            if extra.recoveredCall != nil && extra.route != nil { merged.removeValue(forKey:"flightroute") }
             let info = merged
             let checkRoute = !helicopter && FlightLookup.hasRoute(info["flightroute"] as? [String:Any])
             RouteCheck.lookup(checkRoute ? observation : nil,call:call.uppercased(),response:info,agent:agent) { check in

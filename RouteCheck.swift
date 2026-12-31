@@ -59,10 +59,13 @@ struct RouteCheck {
     }
 
     // Read the public flight page's structured schedule. A callsign may be reused.
-    static func alternative(_ data: Data, call: String, registration: String?, observed: Date) -> String? {
+    static func alternative(_ data: Data, call: String, registration: String?, observed: Date, strict: Bool = false) -> String? {
         guard let html = String(data:data,encoding:.utf8),
               let header = html.components(separatedBy:"<section data-part=\"number-header\">").dropFirst().first?.components(separatedBy:"</section>").first,
               header.contains("<dd>" + call + "</dd>") else { return nil }
+        if strict {
+            guard let registration, header.contains(" · " + registration + "</dd>") else { return nil }
+        }
         if let registration, registration != "Unknown",
            let field = header.components(separatedBy:"<dt>Aircraft</dt><dd>").dropFirst().first?.components(separatedBy:"</dd>").first,
            field.contains(" · "), !field.hasSuffix(" · " + registration) { return nil }
@@ -81,7 +84,7 @@ struct RouteCheck {
                   (flight["alternateName"] as? String ?? call) == call,
                   let number = flight["flightNumber"] as? String,
                   let start = date(flight["departureTime"]), let end = date(flight["arrivalTime"]),
-                  end > start, observed >= start.addingTimeInterval(-3600), observed <= end.addingTimeInterval(3*3600),
+                  end > start, !strict || (start...end).contains(observed), observed >= start.addingTimeInterval(-3600), observed <= end.addingTimeInterval(3*3600),
                   let origin = flight["departureAirport"] as? [String:Any],
                   let destination = flight["arrivalAirport"] as? [String:Any],
                   let a = origin["iataCode"] as? String, let b = destination["iataCode"] as? String,

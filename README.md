@@ -8,7 +8,7 @@ When I clicked the blue row for **KLM808** in **Nearest aircraft** a second time
 
 Since **1.27.1**, clicking the blue row again clears the selection. You can also click the yellow plane or helicopter again, click an empty spot on the map or press **Esc** in the main window. The yellow highlight, dashed line, pink dot and flight details disappear and stay off as new positions arrive. Reception and recording continue. To switch directly to another aircraft, just click it.
 
-**[Download Planes Near Home 1.27.2 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.27.2/Planes-Near-Home-1.27.2.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Download Planes Near Home 1.28 for Mac](https://github.com/Skjagodski/planes-near-home/releases/download/v1.28/Planes-Near-Home-1.28.zip)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 7 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.27.2.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 7 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.27.2.pdf)**
 
@@ -22,7 +22,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 ## Getting started
 
-Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.27.2 includes both guides for offline use. Page 3 uses KLM808 to show how to clear a selection on the map or in the list. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service. Page 7 shows how to search by registration and find all seven recorded passages of PH-AXL.
+Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.28 includes both guides for offline use. Page 3 uses KLM808 to show how to clear a selection on the map or in the list. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service. Page 7 shows how to search by registration and find all seven recorded passages of PH-AXL.
 
 1. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
@@ -48,6 +48,10 @@ For example, **LIFELN1** is the callsign for Lifeliner 1. The aircraft with code
 The SDRplay decoder recognises ADS-B rotorcraft category A7. Internet data can also supply a helicopter type code. Known Lifeliner callsigns and the PH-HLP identifier work with all three sources, including CSV logs. With insufficient identification data, the standard aircraft symbol remains.
 
 ## Flight information and photos
+
+**New in 1.28.** If the callsign is missing, **Flight info…** first looks for it in the same recorded passage. If that fails, it asks adsb.lol by registration and checks the ICAO address and reception time. The dialog credits the source. A dated map.flights result matching the recovered callsign and registration takes precedence over a generic schedule.
+
+For example, on 31 December 2026 at 10:11 CET, **PH-BCB** appeared as `484F18`. Its recorded callsign **KLM75C** led to KL1313 from Amsterdam (AMS) to Warsaw (WAW). The same Boeing flew earlier as KLM92V. Searching by aircraft alone could mix up the two flights.
 
 **New in 1.25.** If adsbdb lacks a registration or type, the app checks adsb.lol and then HexDB using the aircraft’s six-digit ICAO address. If the route is missing, it checks map.flights against the callsign, observation time and registration when available. This also works for a single saved position without a known direction. Old flights may no longer be listed.
 
@@ -156,7 +160,7 @@ You still have to work out which channel to listen to. The aeroplane tells you w
 
 ## Data and privacy
 
-Internet mode sends the chosen coordinates to adsb.lol. Maps use Apple Maps. Route lookups send only the callsign to map.flights. Aircraft lookups may send the ICAO address to adsb.lol and HexDB, including when using a local receiver. Flight details use adsbdb and photo providers including Planespotters.net, which may receive the aircraft identifier, registration or callsign. Settings are stored in macOS preferences. Each location has its own cache and passage history under ~/Library/Application Support/Planes Near Home/.
+Internet mode sends the chosen coordinates to adsb.lol. Maps use Apple Maps. Route lookups send only the callsign to map.flights. Missing callsigns may prompt a registration lookup at adsb.lol. Aircraft lookups may send the ICAO address to adsb.lol and HexDB, including when using a local receiver. Flight details use adsbdb and photo providers including Planespotters.net, which may receive the aircraft identifier, registration or callsign. Settings are stored in macOS preferences. Each location has its own cache and passage history under ~/Library/Application Support/Planes Near Home/.
 
 ## Build from source
 

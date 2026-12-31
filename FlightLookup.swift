@@ -4,10 +4,32 @@ import Foundation
 struct FlightLookup {
     typealias Fields = [String:Any]
     typealias Fetch = (URLRequest) async -> Data?
-    static let agent = "PlanesNearHome/1.27.2 (+https://github.com/Skjagodski/planes-near-home)"
+    static let agent = "PlanesNearHome/1.28 (+https://github.com/Skjagodski/planes-near-home)"
     var aircraft: Fields = [:]
     var sources: [String] = []
     var route: String?
+    var recoveredCall: String?
+    var callSource: String?
+
+    static func callsign(_ raw: String?, hex: String) -> String? {
+        guard let value = text(raw)?.uppercased(), value != hex.uppercased(),
+              value.range(of:"^[A-Z0-9]{2,8}$", options:.regularExpression) != nil else { return nil }
+        return value
+    }
+
+    // Same ten-minute boundary as local passage grouping. Never attach a later leg.
+    static func liveCall(_ data: Fields, hex: String, registration: String, observed: Date) -> String? {
+        guard let now = data["now"] as? Double, let rows = data["ac"] as? [Fields] else { return nil }
+        let epoch = now > 1e11 ? now / 1000 : now
+        let matches = rows.compactMap { row -> String? in
+            guard text(row["hex"])?.uppercased() == hex,
+                  text(row["r"])?.uppercased() == registration,
+                  let seen = row["seen"] as? Double, (0...60).contains(seen),
+                  abs(epoch - seen - observed.timeIntervalSince1970) < 600 else { return nil }
+            return callsign(row["flight"] as? String,hex:hex)
+        }
+        return Set(matches).count == 1 ? matches.first : nil
+    }
 
     static func download(_ request: URLRequest) async -> Data? {
         guard let (data,reply) = try? await URLSession.shared.data(for:request),
@@ -44,6 +66,7 @@ struct FlightLookup {
 
     static func supplement(hex: String, call: String, observed: Date, response: Fields?,
                            localRegistration: String?, localType: String?, helicopter: Bool,
+                           recoveredLocally: Bool = false, savedRegistration: String? = nil,
                            fetch: @escaping Fetch = download) async -> FlightLookup {
         var result = FlightLookup()
         let id = hex.uppercased(), name = call.uppercased()
@@ -67,12 +90,9 @@ struct FlightLookup {
                   let dict = try? JSONSerialization.jsonObject(with:data) as? Fields else { return [:] }
             return dict
         }
-        let missingRoute = !helicopter && name != id && !hasRoute(response?["flightroute"] as? Fields)
-        @Sendable func page() async -> Data? {
-            guard missingRoute, let request = RouteCheck.mapRequest(call:name,agent:agent) else { return nil }
-            return await fetch(request)
+        if let reg = text(savedRegistration), reg.uppercased() != id {
+            result.merge(["registration":reg],from:"Passages")
         }
-        async let schedule = page()
         if id.count == 6 && id.allSatisfy({ $0.isHexDigit }) {
             if text(result.aircraft["registration"]) == nil || text(result.aircraft["type"]) == nil {
                 let live = await json("https://api.adsb.lol/v2/hex/" + id)
@@ -90,8 +110,24 @@ struct FlightLookup {
                 }
             }
         }
-        if let html = await schedule {
-            result.route = RouteCheck.alternative(html,call:name,registration:text(result.aircraft["registration"]),observed:observed)
+        let reg = text(result.aircraft["registration"])?.uppercased()
+        if recoveredLocally {
+            result.recoveredCall = name
+            result.callSource = "Passages"
+        } else if name == id, !helicopter, let reg, reg != id,
+                  reg.range(of:"^[A-Z0-9-]{3,16}$",options:.regularExpression) != nil {
+            let live = await json("https://api.adsb.lol/v2/registration/" + reg)
+            if let found = liveCall(live,hex:id,registration:reg,observed:observed) {
+                result.recoveredCall = found
+                result.callSource = "adsb.lol · " + reg
+            }
+        }
+        let resolved = result.recoveredCall ?? name
+        if !helicopter, resolved != id,
+           result.recoveredCall != nil || !hasRoute(response?["flightroute"] as? Fields),
+           let request = RouteCheck.mapRequest(call:resolved,agent:agent), let html = await fetch(request) {
+            result.route = RouteCheck.alternative(html,call:resolved,registration:reg,observed:observed,
+                                                  strict:result.recoveredCall != nil)
         }
         return result
     }

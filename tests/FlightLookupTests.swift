@@ -40,6 +40,32 @@ import Foundation
             return nil
         }
         precondition(unknown.route == nil && unknown.sources.isEmpty)
+        let stamp = ISO8601DateFormatter().date(from:"2026-12-31T09:11:22Z")!
+        let row: FlightLookup.Fields = ["hex":"484f18","flight":"KLM75C  ","r":"PH-BCB","seen":0.1]
+        let reply: FlightLookup.Fields = ["now":1798708745500,"ac":[row]]
+        let data = try! JSONSerialization.data(withJSONObject:reply)
+        let dated = """
+        <section data-part="number-header"><dt>Callsign</dt><dd>KLM75C</dd><dt>Aircraft</dt><dd>B738 · PH-BCB</dd></section>
+        <script type="application/ld+json">{"@graph":[{"@type":"Flight","alternateName":"KLM75C","flightNumber":"KL1313","departureAirport":{"iataCode":"AMS"},"arrivalAirport":{"iataCode":"WAW"},"departureTime":"2026-12-31T09:05:00Z","arrivalTime":"2026-12-31T11:00:00Z"}]}</script>
+        """
+        for local in [true,false] {
+            var requests = [String]()
+            let answer = await FlightLookup.supplement(hex:"484F18",call:local ? "KLM75C" : "484F18",
+                observed:stamp,response:["aircraft":["type":"B738"]],localRegistration:nil,
+                localType:nil,helicopter:false,recoveredLocally:local,savedRegistration:"PH-BCB") { request in
+                requests.append(request.url!.absoluteString)
+                return request.url?.host == "map.flights" ? Data(dated.utf8) : data
+            }
+            let reg = "https://api.adsb.lol/v2/registration/PH-BCB"
+            precondition(requests == (local ? [] : [reg]) + ["https://map.flights/klm75c"])
+            precondition(answer.recoveredCall == "KLM75C" && answer.route?.contains("KL1313 · AMS → WAW") == true)
+        }
+        precondition(FlightLookup.liveCall(reply,hex:"484F18",registration:"PH-BCB",observed:when) == nil)
+        precondition(FlightLookup.liveCall(reply,hex:"484F18",registration:"PH-XYZ",observed:stamp) == nil)
+        precondition(FlightLookup.liveCall(reply,hex:"486897",registration:"PH-BCB",observed:stamp) == nil)
+        precondition(RouteCheck.alternative(Data(dated.utf8),call:"KLM75C",registration:"PH-BCB",
+            observed:stamp.addingTimeInterval(-1200),strict:true) == nil)
+        print("PASS: PH-BCB local priority, registration fallback, stale and mismatched flights")
         print("PASS: live, landed, wrong hex, date and registration, complete primary, unavailable services")
     }
 }

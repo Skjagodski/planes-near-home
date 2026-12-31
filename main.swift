@@ -252,9 +252,10 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
     lazy var passages = PassageBook()
     @objc func lookupFlight() {
         guard let f = listed.first(where: { $0.hex == selection }) else { return }
-        let movement = f.track.map { RouteCheck(position:f.coordinate,course:$0,observed:Date()) }
+        let received = (localPlanes[f.hex]?.1 ?? fetched ?? Date()).addingTimeInterval(-f.seen)
+        let movement = f.track.map { RouteCheck(position:f.coordinate,course:$0,observed:received) }
             ?? RouteCheck.from(tracks[f.hex] ?? [])
-        passages.flightInfo(hex:f.hex,call:f.call,flight:f,observation:f.ground ? nil : movement)
+        passages.flightInfo(hex:f.hex,call:f.call,received:received,flight:f,observation:f.ground ? nil : movement)
     }
     let infoButton = NSButton(title:"Flight info…",target:nil,action:nil)
     let radioButton = NSButton(title:"Radio…",target:nil,action:nil)
@@ -607,7 +608,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.27.2 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.28 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
