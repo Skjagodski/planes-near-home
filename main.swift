@@ -733,7 +733,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.37 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.37.1 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
@@ -996,8 +996,16 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
 }
 import CoreFoundation
 if CommandLine.arguments.contains("--self-test") {
-    let path = CommandLine.arguments.last!
-    let flights = try parse(Data(contentsOf:URL(fileURLWithPath:path)))
+    let sample = Data(#"{"ac":[{"hex":"486a30","flight":"LIFELN1","lat":52,"lon":4,"seen_pos":1},{"hex":"def123","lat":52.5,"lon":4.5,"seen_pos":2}]}"#.utf8)
+    let input = CommandLine.arguments.drop(while: { $0 != "--self-test" }).dropFirst().first
+    let flights: [Flight]
+    do {
+        let data = try input.map { try Data(contentsOf: URL(fileURLWithPath:$0)) } ?? sample
+        flights = try parse(data)
+    } catch {
+        fputs("Cannot read self-test input: \(error.localizedDescription)\n", stderr)
+        exit(1)
+    }
     precondition(!flights.isEmpty && flights.allSatisfy { $0.seen <= 120 })
     precondition(zip(flights,flights.dropFirst()).allSatisfy { $0.km <= $1.km })
     precondition(distance(home) < 0.001)
