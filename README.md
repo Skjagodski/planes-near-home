@@ -2,6 +2,12 @@
 
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
+## New Year over Amsterdam · ZXP24
+
+[**Replay the helicopter flight**](https://kostverlorenvaart.nl/planes-near-home/zxp24.html#en) · [Nederlandse kaart](https://kostverlorenvaart.nl/planes-near-home/zxp24.html) · [Download the offline replay](https://github.com/Skjagodski/planes-near-home/releases/download/v1.34/ZXP24-Amsterdam.html) · [HTML source](docs/ZXP24-Amsterdam.html)
+
+The SDRplay recorded 2,800 positions from Dutch police helicopter PH-PXX (AgustaWestland AW139) between 23:45:56 on 31 December 2026 and 00:12:35 on 1 January 2027, Amsterdam time. The slider opens at midnight. Press **|◀** and **Play** to watch the whole recording, or choose **Follow** for a closer view. Five gaps longer than five seconds are left open. The bilingual HTML file includes the track and [OpenStreetMap](https://www.openstreetmap.org/copyright) map data, so it also works offline.
+
 **Schiphol ground traffic · 1.34**
 
 Choose **SDRplay + Schiphol ground** and leave **Airborne only** unchecked. If adsb.lol limits requests, stops responding or sends stale data, the app switches to [adsb.fi](https://adsb.fi/). The sidebar names the active source. A countdown such as `adsb.lol limited · retry 00:59:30` shows when the app will try that source again. If both sources are unavailable, each has its own countdown. The SDRplay continues receiving aircraft throughout.
