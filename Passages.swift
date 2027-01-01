@@ -8,7 +8,7 @@ struct Passage {
     let time: Date
     var rotorCategory = false
     var knownRegistration = ""
-    var kept = false, hasTrack = true
+    var kept = false, hasTrack = true, favourite = false
     var registration: String { Rotorcraft.isHLP(hex) ? "PH-HLP" : knownRegistration }
     static func normalize(_ text: String) -> String {
         text.uppercased().filter { !$0.isWhitespace && !"-‐‑–—".contains($0) }
@@ -90,6 +90,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         // Keep internet fixes separate from antenna distances and route checks.
         try run("CREATE TABLE IF NOT EXISTS replay_ground (hex TEXT, nearest REAL, stamp REAL, lat REAL, lon REAL, internet INTEGER, PRIMARY KEY(hex,nearest,stamp), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE ON DELETE CASCADE)")
         try prepareRetention()
+        try prepareFavourites()
         ready = true
     }
     private func run(_ sql: String) throws {
@@ -200,6 +201,132 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     private let keep = NSButton(checkboxWithTitle:"Keep this track forever",target:nil,action:nil)
     private var cleanup: DispatchWorkItem?
 
+    struct Favourite: Equatable {
+        let registration: String
+        let hex: String?
+        var line: String { registration + (hex.map { "  " + $0 } ?? "") }
+    }
+
+    private func prepareFavourites() throws {
+        try run("CREATE TABLE IF NOT EXISTS favorite_aircraft(registration TEXT PRIMARY KEY, hex TEXT UNIQUE)")
+        // Resolve an explicit transponder address even before a lookup. Otherwise
+        // use the same local registration cache as the Passages search.
+        try run("""
+            CREATE TEMP VIEW IF NOT EXISTS favorite_addresses AS
+            SELECT hex,registration FROM favorite_aircraft WHERE hex IS NOT NULL
+            UNION SELECT r.hex,f.registration FROM registrations r JOIN favorite_aircraft f
+              ON replace(upper(r.registration),'-','')=replace(f.registration,'-','')
+              WHERE f.hex IS NULL
+            UNION SELECT '486A30',registration FROM favorite_aircraft
+              WHERE hex IS NULL AND replace(registration,'-','')='PHHLP'
+            """)
+    }
+
+    func favourites() throws -> [Favourite] {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db,"SELECT registration,hex FROM favorite_aircraft ORDER BY registration",-1,&stmt,nil) == SQLITE_OK else { throw dbError() }
+        defer { sqlite3_finalize(stmt) }
+        var values = [Favourite]()
+        while true {
+            switch sqlite3_step(stmt) {
+            case SQLITE_ROW:
+                let name = String(cString:sqlite3_column_text(stmt,0))
+                let address = sqlite3_column_text(stmt,1).map { String(cString:$0) }
+                values.append(Favourite(registration:name,hex:address))
+            case SQLITE_DONE: return values
+            default: throw dbError()
+            }
+        }
+    }
+
+    static func parseFavourites(_ text:String) throws -> [Favourite] {
+        var entries = [Favourite]()
+        var names = Set<String>(), addresses = Set<String>()
+        for (i,line) in text.components(separatedBy:"\n").enumerated() {
+            let parts = line.uppercased().split(whereSeparator:{ $0.isWhitespace }).map(String.init)
+            guard let name = parts.first else { continue }
+            let hex = parts.count == 2 ? parts[1] : nil
+            guard parts.count <= 2, (3...16).contains(name.count),
+                  name.range(of:"^[A-Z0-9]+(-[A-Z0-9]+)*$",options:.regularExpression) != nil,
+                  name.contains(where: { $0.isLetter }),
+                  names.insert(Passage.normalize(name)).inserted,
+                  hex.map({ $0.count == 6 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } && addresses.insert($0).inserted }) ?? true else {
+                throw NSError(domain:"Passages",code:1,userInfo:[NSLocalizedDescriptionKey:"Check line \(i+1). Use a unique registration and optionally a unique six-digit hexadecimal ICAO address."])
+            }
+            entries.append(Favourite(registration:name,hex:hex))
+        }
+        return entries
+    }
+
+    func saveFavourites(_ text:String) throws {
+        let list = try Self.parseFavourites(text)
+        try run("BEGIN IMMEDIATE")
+        do {
+            try run("DELETE FROM favorite_aircraft")
+            for item in list {
+                // Both fields have already passed strict ASCII validation.
+                let address = item.hex.map { "'\($0)'" } ?? "NULL"
+                try run("INSERT INTO favorite_aircraft VALUES ('\(item.registration)',\(address))")
+            }
+            try run("COMMIT")
+        } catch {
+            try? run("ROLLBACK")
+            throw error
+        }
+        reload()
+    }
+
+    @objc private func editFavourites() {
+        let old: [Favourite]
+        do { old = try favourites() }
+        catch { NSAlert(error:error).runModal(); return }
+        let dialog = NSAlert()
+        dialog.messageText = "Favourite aircraft"
+        dialog.informativeText = """
+        Enter one registration per line. Add the ICAO address after a space to recognise an aircraft even before its registration is known. An address takes priority over the registration.
+
+        All available and future tracks for matching aircraft in this archive get a star. Delete a line to stop automatic protection.
+        """
+        dialog.addButton(withTitle:"Save")
+        dialog.addButton(withTitle:"Cancel")
+        let scroll = NSTextView.scrollableTextView()
+        scroll.frame = NSRect(x:0,y:0,width:380,height:160)
+        guard let editor = scroll.documentView as? NSTextView else { return }
+        editor.isRichText = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.font = .monospacedSystemFont(ofSize:14,weight:.regular)
+        editor.textContainerInset = NSSize(width:6,height:6)
+        editor.setAccessibilityLabel("Registrations and optional ICAO addresses")
+        editor.string = old.map(\.line).joined(separator:"\n")
+        editor.setSelectedRange(NSRange(location:editor.string.utf16.count,length:0))
+        let hint = NSTextField(labelWithString:"Example: PH-GOV  485920")
+        let stack = NSStackView(views:[scroll,hint])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        scroll.widthAnchor.constraint(equalToConstant:380).isActive = true
+        scroll.heightAnchor.constraint(equalToConstant:160).isActive = true
+        stack.frame = NSRect(x:0,y:0,width:380,height:190)
+        dialog.accessoryView = stack
+        dialog.window.initialFirstResponder = editor
+        while dialog.runModal() == .alertFirstButtonReturn {
+            do {
+                let next = try Self.parseFavourites(editor.string)
+                if old.contains(where:{ !next.contains($0) }) {
+                    let alert = NSAlert()
+                    alert.messageText = "Change or remove favourite aircraft?"
+                    alert.informativeText = "Tracks no longer protected may expire at the next cleanup. Individually starred tracks stay protected."
+                    alert.addButton(withTitle:"Cancel")
+                    alert.addButton(withTitle:"Save changes")
+                    guard alert.runModal() == .alertSecondButtonReturn else { continue }
+                }
+                try saveFavourites(editor.string)
+                return
+            } catch { NSAlert(error:error).runModal() }
+        }
+    }
+
     private func prepareRetention() throws {
         try run("CREATE TABLE IF NOT EXISTS kept_tracks(hex TEXT, nearest REAL, PRIMARY KEY(hex,nearest), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE ON DELETE CASCADE)")
         try run("CREATE TABLE IF NOT EXISTS track_policy(id INTEGER PRIMARY KEY CHECK(id=1), choice INTEGER NOT NULL)")
@@ -246,6 +373,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
             try run("""
                 INSERT INTO expired SELECT p.hex,p.nearest FROM passages p
                 WHERE p.last < \(limit)
+                AND p.hex NOT IN (SELECT hex FROM favorite_addresses WHERE hex IS NOT NULL)
                 AND NOT EXISTS (SELECT 1 FROM kept_tracks k WHERE k.hex=p.hex AND k.nearest=p.nearest)
                 AND EXISTS (SELECT 1 FROM track_points t WHERE t.hex=p.hex AND t.nearest=p.nearest)
                 AND NOT EXISTS (SELECT 1 FROM replay_ground g WHERE g.hex=p.hex AND g.nearest=p.nearest AND g.stamp>=\(limit))
@@ -294,8 +422,10 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         rows.indices.contains(table.selectedRow) && !exampleVisible ? rows[table.selectedRow] : nil
     }
     private func updateKeep() {
-        keep.isEnabled = selectedPass?.hasTrack == true
-        keep.state = selectedPass?.kept == true ? .on : .off
+        let automatic = selectedPass?.favourite == true && selectedPass?.hasTrack == true
+        keep.title = automatic ? "Kept by Favourites" : "Keep this track forever"
+        keep.isEnabled = selectedPass?.hasTrack == true && !automatic
+        keep.state = automatic || selectedPass?.kept == true ? .on : .off
     }
     func tableViewSelectionDidChange(_ notification: Notification) { updateKeep() }
 
@@ -337,9 +467,9 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         var result = [Passage]()
         lastRefresh = Date()
         var statement: OpaquePointer?
-        if db != nil, sqlite3_prepare_v2(db,"SELECT p.hex,call,round(meters),nearest,EXISTS(SELECT 1 FROM helicopter_passes h WHERE h.hex=p.hex AND h.nearest=p.nearest),COALESCE(r.registration,''),EXISTS(SELECT 1 FROM kept_tracks k WHERE k.hex=p.hex AND k.nearest=p.nearest),EXISTS(SELECT 1 FROM track_points t WHERE t.hex=p.hex AND t.nearest=p.nearest) FROM passages p LEFT JOIN registrations r ON r.hex=p.hex ORDER BY meters,nearest DESC",-1,&statement,nil) == SQLITE_OK {
+        if db != nil, sqlite3_prepare_v2(db,"SELECT p.hex,call,round(meters),nearest,EXISTS(SELECT 1 FROM helicopter_passes h WHERE h.hex=p.hex AND h.nearest=p.nearest),COALESCE(f.registration,r.registration,''),EXISTS(SELECT 1 FROM kept_tracks k WHERE k.hex=p.hex AND k.nearest=p.nearest),EXISTS(SELECT 1 FROM track_points t WHERE t.hex=p.hex AND t.nearest=p.nearest),f.hex IS NOT NULL FROM passages p LEFT JOIN (SELECT hex,min(registration) AS registration FROM favorite_addresses GROUP BY hex) f ON f.hex=p.hex LEFT JOIN registrations r ON r.hex=p.hex ORDER BY meters,nearest DESC",-1,&statement,nil) == SQLITE_OK {
             while sqlite3_step(statement) == SQLITE_ROW {
-                result.append(Passage(hex:String(cString:sqlite3_column_text(statement,0)),call:String(cString:sqlite3_column_text(statement,1)),meters:Int(sqlite3_column_int(statement,2)),time:Date(timeIntervalSince1970:sqlite3_column_double(statement,3)),rotorCategory:sqlite3_column_int(statement,4) != 0,knownRegistration:String(cString:sqlite3_column_text(statement,5)),kept:sqlite3_column_int(statement,6) != 0,hasTrack:sqlite3_column_int(statement,7) != 0))
+                result.append(Passage(hex:String(cString:sqlite3_column_text(statement,0)),call:String(cString:sqlite3_column_text(statement,1)),meters:Int(sqlite3_column_int(statement,2)),time:Date(timeIntervalSince1970:sqlite3_column_double(statement,3)),rotorCategory:sqlite3_column_int(statement,4) != 0,knownRegistration:String(cString:sqlite3_column_text(statement,5)),kept:sqlite3_column_int(statement,6) != 0,hasTrack:sqlite3_column_int(statement,7) != 0,favourite:sqlite3_column_int(statement,8) != 0))
             }
         }
         sqlite3_finalize(statement)
@@ -385,7 +515,8 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
             search.setAccessibilityLabel("Search passages")
             search.delegate = self
             let example = NSButton(title:"Example · KLM78W",target:self,action:#selector(showExample))
-            let header = NSStackView(views:[search,example])
+            let favouritesButton = NSButton(title:"Favourites…",target:self,action:#selector(editFavourites))
+            let header = NSStackView(views:[search,favouritesButton,example])
             let viewport = replay.attach(map,archive:true)
             NotificationCenter.default.addObserver(self,selector:#selector(stopReplay),name:NSWindow.willCloseNotification,object:w)
             duration.addItems(withTitles:Lifetime.allCases.map { $0.label })
@@ -418,7 +549,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     func tableView(_ tableView: NSTableView, objectValueFor column: NSTableColumn?, row: Int) -> Any? {
         let p = rows[row]
         switch column?.identifier.rawValue {
-        case "Flight": return (p.kept ? "★ " : "") + (p.helicopter ? "🚁 " : "") + p.call
+        case "Flight": return (p.kept || (p.favourite && p.hasTrack) ? "★ " : "") + (p.helicopter ? "🚁 " : "") + p.call
         case "Registration": return p.registration
         case "ICAO": return p.hex
         case "Distance": return "\(p.meters) m"
