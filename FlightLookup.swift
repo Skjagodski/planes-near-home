@@ -4,7 +4,7 @@ import Foundation
 struct FlightLookup {
     typealias Fields = [String:Any]
     typealias Fetch = (URLRequest) async -> Data?
-    static let agent = "PlanesNearHome/1.34.1 (+https://github.com/Skjagodski/planes-near-home)"
+    static let agent = "PlanesNearHome/1.35 (+https://github.com/Skjagodski/planes-near-home)"
     var aircraft: Fields = [:]
     var sources: [String] = []
     var route: String?
@@ -67,6 +67,7 @@ struct FlightLookup {
 
     static func supplement(hex: String, call: String, observed: Date, response: Fields?,
                            localRegistration: String?, localType: String?, helicopter: Bool,
+                           localSource: String = "adsb.lol",
                            recoveredLocally: Bool = false, savedRegistration: String? = nil,
                            fetch: @escaping Fetch = download) async -> FlightLookup {
         var result = FlightLookup()
@@ -79,9 +80,9 @@ struct FlightLookup {
             result.sources.append("adsbdb")
         }
         if let reg = localRegistration, reg.uppercased() != id {
-            result.merge(["registration":reg],from:"adsb.lol")
+            result.merge(["registration":reg],from:localSource)
         }
-        if let type = localType, type != "ADS-B" { result.merge(["type":type],from:"adsb.lol") }
+        if let type = localType, type != "ADS-B" { result.merge(["type":type],from:localSource) }
 
         func json(_ address: String) async -> Fields {
             guard let url = URL(string:address) else { return [:] }

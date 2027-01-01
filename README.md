@@ -4,15 +4,17 @@ See which aircraft are passing nearby on a Mac. Select a plane to see its direct
 
 ## New Year over Amsterdam · ZXP24
 
-[**Replay the helicopter flight**](https://kostverlorenvaart.nl/planes-near-home/zxp24.html#en) · [Nederlandse kaart](https://kostverlorenvaart.nl/planes-near-home/zxp24.html) · [Download the offline replay](https://github.com/Skjagodski/planes-near-home/releases/download/v1.34.1/ZXP24-Amsterdam.html) · [HTML source](docs/ZXP24-Amsterdam.html)
+[**Replay the helicopter flight**](https://kostverlorenvaart.nl/planes-near-home/zxp24.html#en) · [Nederlandse kaart](https://kostverlorenvaart.nl/planes-near-home/zxp24.html) · [Download the offline replay](https://github.com/Skjagodski/planes-near-home/releases/download/v1.35/ZXP24-Amsterdam.html) · [HTML source](docs/ZXP24-Amsterdam.html)
 
 The SDRplay recorded 2,800 positions from Dutch police helicopter PH-PXX (AgustaWestland AW139) between 23:45:56 on 31 December 2026 and 00:12:35 on 1 January 2027, Amsterdam time. The slider opens at midnight. Press **|◀** and **Play** to watch the whole recording, or choose **Follow** for a closer view. Five gaps longer than five seconds are left open. The bilingual HTML file includes the track and [OpenStreetMap](https://www.openstreetmap.org/copyright) map data, so it also works offline.
 
-**Schiphol ground traffic · 1.34**
+**Schiphol ground traffic · 1.35**
 
-Choose **SDRplay + Schiphol ground** and leave **Airborne only** unchecked. If adsb.lol limits requests, stops responding or sends stale data, the app switches to [adsb.fi](https://adsb.fi/). The sidebar names the active source. A countdown such as `adsb.lol limited · retry 00:59:30` shows when the app will try that source again. If both sources are unavailable, each has its own countdown. The SDRplay continues receiving aircraft throughout.
+Choose **SDRplay + Schiphol ground** and leave **Airborne only** unchecked. [adsb.fi](https://adsb.fi/) supplies ground positions by default for personal, non-commercial use. If it limits requests, stops responding or sends stale data, the app tries adsb.lol. Open **Help → Schiphol ground data · adsb.fi** to visit the provider. The sidebar names the active source. A countdown such as `adsb.fi limited · retry 00:59:30` shows when the app will try that source again. If both sources are unavailable, each has its own countdown. The SDRplay continues receiving aircraft throughout.
 
-On 31 December 2026 at 18:41 CET we simulated a rate limit on adsb.lol and used live Schiphol positions from adsb.fi. Three samples showed **9, 11 and 12 orange aircraft symbols**. Eight aircraft moved more than 25 metres between their first and last reports. KLM44T moved 389 m in 29 seconds and KLM868 moved 292 m in 32 seconds. These are straight-line distances between reported positions.
+**Live test at Schiphol, 1 January 2027.** With [adsb.fi](https://adsb.fi/) as the first source, the map showed **16, 19 and 19 orange aircraft** at 15:22:40, 15:22:55 and 15:23:11 CET. Twelve aircraft moved more than 25 metres. The first and last positions of KLM1598 were 336 metres apart over 30 seconds. For KLM22H the difference was 387 metres over 28 seconds. We tested the switch to adsb.lol and the return to adsb.fi separately with simulated outages.
+
+In the earlier test on 31 December 2026 at 18:41 CET we simulated a rate limit on adsb.lol and used live Schiphol positions from adsb.fi. Three samples showed **9, 11 and 12 orange aircraft symbols**. Eight aircraft moved more than 25 metres between their first and last reports. KLM44T moved 389 m in 29 seconds and KLM868 moved 292 m in 32 seconds. These are straight-line distances between reported positions.
 
 **Replay a track in the app · 1.33**
 
@@ -28,7 +30,7 @@ When I clicked the blue row for **KLM808** in **Nearest aircraft** a second time
 
 Since **1.27.1**, clicking the blue row again clears the selection. You can also click the yellow plane or helicopter again, click an empty spot on the map or press **Esc** in the main window. The yellow highlight, dashed line, pink dot and flight details disappear and stay off as new positions arrive. Reception and recording continue. To switch directly to another aircraft, just click it.
 
-**[Latest Mac release on GitHub · 1.34.1](https://github.com/Skjagodski/planes-near-home/releases/latest)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Latest Mac release on GitHub · 1.35](https://github.com/Skjagodski/planes-near-home/releases/latest)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 12 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.34.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 12 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.34.pdf)**
 
@@ -42,7 +44,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 ## Getting started
 
-Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.34.1 includes both twelve-page guides for 1.34 in EB Garamond. Page 12 explains the switch to adsb.fi and the retry countdown, and links to the interactive ZXP24 replay over Amsterdam. Page 10 describes the browser demonstration. Page 11 shows how to replay KLM78W in the app. The playback bar now has its own space below the map so both zoom buttons stay visible. Page 3 uses KLM808 to show how to clear a selection on the map or in the list. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service. Page 7 shows how to search by registration and find all seven recorded passages of PH-AXL.
+Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.35 includes both twelve-page guides for 1.34 in EB Garamond. The source order on page 12 has changed in 1.35. The app now uses adsb.fi first and keeps adsb.lol in reserve. Page 12 explains the countdown and links to the interactive ZXP24 replay over Amsterdam. Page 10 describes the browser demonstration. Page 11 shows how to replay KLM78W in the app. The playback bar now has its own space below the map so both zoom buttons stay visible. Page 3 uses KLM808 to show how to clear a selection on the map or in the list. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service. Page 7 shows how to search by registration and find all seven recorded passages of PH-AXL.
 
 1. Under **Assets** on the release page, download the **Planes-Near-Home** ZIP. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
@@ -69,16 +71,16 @@ The SDRplay decoder recognises ADS-B rotorcraft category A7. Internet data can a
 
 ## From approach to parking at Schiphol
 
-**[Replay KLM78W on the interactive Schiphol map](https://kostverlorenvaart.nl/planes-near-home/schiphol-1.32.html)** · [Download the offline map (HTML)](https://github.com/Skjagodski/planes-near-home/releases/download/v1.34.1/Schiphol-1.32.html)
+**[Replay KLM78W on the interactive Schiphol map](https://kostverlorenvaart.nl/planes-near-home/schiphol-1.32.html)** · [Download the offline map (HTML)](https://github.com/Skjagodski/planes-near-home/releases/download/v1.35/Schiphol-1.32.html)
 
 On 31 December 2026 my SDRplay last heard **KLM78W** (PH-NXX, ICAO 486953) at 11:44:00 CET, at 1,675 ft. At 11:46:16 the same aircraft appeared on the ground in the adsb.lol feed. Its 39 ground positions traced about 7.5 km of taxiing. At 11:56:02 it reported zero knots near [stand A64](https://www.openstreetmap.org/way/1344170292). The map leaves the two-minute gap in reception open.
 
 Drag the slider or step through the reports with the arrows. **Overzicht** shows the approach and **Inzoomen** shows the last few metres. Try **KLM706** near E3 and **KLM924** near D54 as well. The Dutch replay uses recorded positions and [OpenStreetMap](https://www.openstreetmap.org/copyright) stand locations. It cannot confirm an official gate assignment.
 
-### Using the combined feed in 1.34
+### Using the combined feed in 1.35
 
 1. Choose **SDRplay + Schiphol ground**. This clears **Airborne only**. The SDRplay supplies the airborne positions and takes priority when local ground reports are available.
-2. About every 15 seconds the app asks [adsb.lol](https://www.adsb.lol/) for traffic within five nautical miles of Schiphol. If the request fails or the data is stale, [adsb.fi](https://adsb.fi/) supplies the same area. The panel names the active feed and counts down to the next retry for each unavailable feed. The app returns to adsb.lol when it responds successfully. It uses only fresh ground positions and matches the ICAO address to keep one symbol per aircraft. The request uses the airport coordinates, keeping your home location private.
+2. About every 15 seconds the app asks [adsb.fi](https://adsb.fi/) for traffic within five nautical miles of Schiphol. If the request fails or the data is stale, [adsb.lol](https://www.adsb.lol/) supplies the same area. The panel names the active feed and counts down to the next retry for each unavailable feed. The app returns to adsb.fi when it responds successfully. It uses only fresh ground positions and matches the ICAO address to keep one symbol per aircraft. The request uses the airport coordinates, keeping your home location private.
 3. Ground symbols are orange. The orange track shows internet positions, while the turquoise track shows local reception. Click a supplemented aircraft in **Nearest aircraft** to zoom in. The selected aircraft keeps its yellow ring.
 4. Check **Airborne only** to pause the supplement. Choose **SDRplay RSP1B** for local reception alone. The local decoder now also reads ADS-B surface messages (types 5–8). Coverage at ground level varies.
 

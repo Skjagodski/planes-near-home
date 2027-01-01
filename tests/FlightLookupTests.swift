@@ -3,6 +3,9 @@ import Foundation
 @main struct FlightLookupTests {
     static func main() async {
         let when = ISO8601DateFormatter().date(from:"2026-12-30T07:33:21Z")!
+        let ground = await FlightLookup.supplement(hex:"486897",call:"KLM1214",observed:when,response:nil,
+            localRegistration:"PH-AXL",localType:"A21N",helicopter:false,localSource:"adsb.fi") { _ in nil }
+        precondition(ground.sources == ["adsb.fi"])
         let page = """
         <section data-part="number-header"><dt>Callsign</dt><dd>KLM1214</dd><dt>Aircraft</dt><dd>A321neo · PH-AXL</dd></section>
         <script type="application/ld+json">{"@graph":[{"@type":"Flight","alternateName":"KLM1214","flightNumber":"KL1214","departureAirport":{"iataCode":"ARN"},"arrivalAirport":{"iataCode":"AMS"},"departureTime":"2026-12-30T05:25:00Z","arrivalTime":"2026-12-30T07:38:55Z"}]}</script>

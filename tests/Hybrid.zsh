@@ -75,21 +75,33 @@ tracker.updateLocal(start.addingTimeInterval(35))
 precondition(!tracker.planes[taxi.hex]!.flight.ground && tracker.planes.count == 1)
 print("PASS: ICAO merge, filter, radio priority, timestamp, expiry, archive isolation, takeoff")
 var feeds = GroundFeeds()
-precondition(feeds.due(start) == .lol)
-feeds.failed(.lol,code:429,retryAfter:nil,at:start)
-precondition(feeds.due(start) == .fi && feeds.status(start).contains("01:00:00"))
-feeds.received(.fi,at:start)
+precondition(feeds.due(start) == .fi)
+feeds.failed(.fi,code:429,retryAfter:nil,at:start)
+precondition(feeds.due(start) == .lol && feeds.status(start).contains("01:00:00"))
+feeds.received(.lol,at:start)
 precondition(feeds.due(start.addingTimeInterval(14)) == nil)
-precondition(feeds.due(start.addingTimeInterval(15)) == .fi)
+precondition(feeds.due(start.addingTimeInterval(15)) == .lol)
 precondition(feeds.status(start.addingTimeInterval(1)).contains("00:59:59"))
-feeds.failed(.fi,code:503,retryAfter:"120",at:start)
-precondition(feeds.due(start.addingTimeInterval(119)) == nil && feeds.due(start.addingTimeInterval(120)) == .fi)
+feeds.failed(.lol,code:503,retryAfter:"120",at:start)
+precondition(feeds.due(start.addingTimeInterval(119)) == nil && feeds.due(start.addingTimeInterval(120)) == .lol)
 precondition(feeds.status(start).contains("00:02:00"))
-precondition(feeds.due(start.addingTimeInterval(3600)) == .lol)
-feeds.received(.lol,at:start.addingTimeInterval(3600))
-precondition(feeds.status(start.addingTimeInterval(3600)) == "Schiphol ground · adsb.lol")
-feeds.failed(.lol,code:429,retryAfter:"Thu, 01 Jan 1970 00:03:00 GMT",at:Date(timeIntervalSince1970:0))
+precondition(feeds.due(start.addingTimeInterval(3600)) == .fi)
+feeds.received(.fi,at:start.addingTimeInterval(3600))
+precondition(feeds.status(start.addingTimeInterval(3600)) == "Schiphol ground · adsb.fi")
+feeds.failed(.fi,code:429,retryAfter:"Thu, 01 Jan 1970 00:03:00 GMT",at:Date(timeIntervalSince1970:0))
 precondition(feeds.status(Date(timeIntervalSince1970:1)).contains("00:02:59"))
+var recovery = GroundFeeds()
+recovery.received(.fi,at:start)
+let failedAt = start.addingTimeInterval(15)
+precondition(recovery.due(failedAt) == .fi)
+recovery.failed(.fi,code:503,retryAfter:nil,at:failedAt)
+precondition(recovery.due(failedAt) == .lol)
+recovery.received(.lol,at:failedAt)
+precondition(recovery.status(failedAt).contains("Schiphol ground · adsb.lol"))
+precondition(recovery.due(failedAt.addingTimeInterval(59)) == .lol)
+precondition(recovery.due(failedAt.addingTimeInterval(60)) == .fi)
+recovery.received(.fi,at:failedAt.addingTimeInterval(60))
+precondition(recovery.status(failedAt.addingTimeInterval(60)) == "Schiphol ground · adsb.fi")
 let fiData = Data(String(decoding:snapshot(),as:UTF8.self).replacingOccurrences(of:"\"ac\"",with:"\"aircraft\"").utf8)
 let fiRows = try Schiphol.positions(fiData,now:start,source:.fi)
 precondition(fiRows.count == 1 && fiRows.first?.0.groundSource == .fi)
@@ -101,7 +113,7 @@ if CommandLine.arguments.contains("--live-fi") {
     tracker.updateLocal(Date())
     tracker.hybrid = true
     tracker.receiver = MainActor.assumeIsolated { SDRplay() } // No start() and no USB access.
-    tracker.groundFeeds.failed(.lol,code:429,retryAfter:nil,at:Date())
+    precondition(tracker.groundFeeds.due(Date()) == .fi)
     for i in 1...3 {
         tracker.pollGround(Date())
         let timeout = Date().addingTimeInterval(16)
@@ -110,18 +122,14 @@ if CommandLine.arguments.contains("--live-fi") {
         }
         tracker.tick()
         print(tracker.age.stringValue)
-        precondition(tracker.age.stringValue.contains("adsb.fi") && tracker.age.stringValue.contains("retry "))
+        precondition(tracker.age.stringValue.contains("Schiphol ground · adsb.fi") && !tracker.age.stringValue.contains("retry "))
         let visible = tracker.planes.values.filter { $0.flight.groundSource == .fi && $0.flight.symbolColor(selected:false) == NSColor.systemOrange }
+        precondition(!visible.isEmpty)
         print("sample",i,Date(),tracker.groundFeeds.status(Date()),"orange map annotations",visible.count)
         print("moving tracks",tracker.supplementalLines.keys.compactMap { tracker.planes[$0]?.flight.call }.sorted())
         fflush(stdout)
         if i < 3 {
-            let previousStatus = tracker.age.stringValue
-            RunLoop.main.run(until:Date().addingTimeInterval(1.1))
-            tracker.tick()
-            precondition(previousStatus != tracker.age.stringValue)
-            print("tick", tracker.age.stringValue.split(separator:"\n").last ?? "")
-            RunLoop.main.run(until:Date().addingTimeInterval(14.1))
+            RunLoop.main.run(until:Date().addingTimeInterval(Schiphol.interval + 0.3))
         }
     }
     var moved = 0
@@ -158,7 +166,7 @@ if CommandLine.arguments.count > 1 {
         let data = try Data(contentsOf:path)
         let obj = try JSONSerialization.jsonObject(with:data) as! [String:Any]
         let t = Date(timeIntervalSince1970:(obj["now"] as! Double)/1000)
-        for (f,stamp) in try Schiphol.positions(data,now:t) {events.append((f,stamp,t))}
+        for (f,stamp) in try Schiphol.positions(data,now:t,source:.lol) {events.append((f,stamp,t))}
     }
     var n = 0
     var transitioned = Set<String>()

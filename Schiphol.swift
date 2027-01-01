@@ -8,7 +8,7 @@ enum Schiphol {
     static let lifetime: TimeInterval = 75
     static let centre = CLLocation(latitude: 52.31, longitude: 4.77)
 
-    static func positions(_ data: Data, now: Date, source: GroundSource = .lol) throws -> [(Flight,Date)] {
+    static func positions(_ data: Data, now: Date, source: GroundSource = .fi) throws -> [(Flight,Date)] {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String:Any],
               let stamp = number(root["now"]) else { throw URLError(.cannotParseResponse) }
         let epoch = stamp > 1e12 ? stamp / 1000 : stamp
@@ -43,7 +43,8 @@ enum Schiphol {
 }
 
 enum GroundSource: String, CaseIterable {
-    case lol = "adsb.lol", fi = "adsb.fi"
+    // Declaration order is the polling and recovery priority.
+    case fi = "adsb.fi", lol = "adsb.lol"
     var endpoint: URL {
         let base = self == .lol ? "https://api.adsb.lol" : "https://opendata.adsb.fi/api"
         return URL(string:base + "/v2/lat/52.31/lon/4.77/dist/5")!

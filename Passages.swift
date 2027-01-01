@@ -541,6 +541,7 @@ func flightInfo(hex:String,call supplied:String,received:Date? = nil,flight:Flig
         Task {
             let extra = await FlightLookup.supplement(hex:hex,call:call,observed:observed,response:response,
                 localRegistration:flight?.registration,localType:flight?.type,helicopter:helicopter,
+                localSource:flight?.groundSource?.rawValue ?? "adsb.lol",
                 recoveredLocally:local?.call != nil, savedRegistration:local?.registration ?? passage?.registration)
             if let value = FlightLookup.text(extra.aircraft["registration"]) {
                 DispatchQueue.main.async { self.remember(value, for:hex) }

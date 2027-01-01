@@ -436,11 +436,19 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
             item.target = self
             item.representedObject = resource
         }
+        help.addItem(.separator())
+        let creditItem = help.addItem(withTitle: "Schiphol ground data · adsb.fi",
+                                      action: #selector(openGroundSource), keyEquivalent: "")
+        creditItem.target = self
         let helpItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
         helpItem.submenu = help
         menu.addItem(helpItem)
         NSApp.mainMenu = menu
         NSApp.helpMenu = help
+    }
+
+    @objc private func openGroundSource() {
+        NSWorkspace.shared.open(URL(string: "https://adsb.fi/")!)
     }
 
     @objc private func openUserGuide(_ sender: NSMenuItem) {
@@ -724,7 +732,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.34.1 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.35 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false
