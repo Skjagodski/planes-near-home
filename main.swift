@@ -369,6 +369,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         root.addSubview(viewport)
         replay.onFrame = { [weak self] in self?.updateDetail() }
         replay.returnLive = { [weak self] in self?.resumeLive() }
+        if !CommandLine.arguments.contains("--fixture") { passages.scheduleCleanup() }
         passages.replay.returnLive = { [weak self] in self?.passages.hideHistory(); self?.resumeLive() }
         let panel = NSStackView(); panel.orientation = .vertical; panel.alignment = .leading; panel.spacing = 12; panel.edgeInsets = NSEdgeInsets(top:20,left:18,bottom:16,right:18); panel.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(panel)
         title.font = .systemFont(ofSize:23,weight:.semibold)
@@ -732,7 +733,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.35.1 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.36 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false

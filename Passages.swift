@@ -8,6 +8,7 @@ struct Passage {
     let time: Date
     var rotorCategory = false
     var knownRegistration = ""
+    var kept = false, hasTrack = true
     var registration: String { Rotorcraft.isHLP(hex) ? "PH-HLP" : knownRegistration }
     static func normalize(_ text: String) -> String {
         text.uppercased().filter { !$0.isWhitespace && !"-‐‑–—".contains($0) }
@@ -88,6 +89,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         try run("INSERT OR IGNORE INTO registrations SELECT '486897','PH-AXL' WHERE EXISTS (SELECT 1 FROM passages WHERE hex='486897')")
         // Keep internet fixes separate from antenna distances and route checks.
         try run("CREATE TABLE IF NOT EXISTS replay_ground (hex TEXT, nearest REAL, stamp REAL, lat REAL, lon REAL, internet INTEGER, PRIMARY KEY(hex,nearest,stamp), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE ON DELETE CASCADE)")
+        try prepareRetention()
         ready = true
     }
     private func run(_ sql: String) throws {
@@ -184,6 +186,149 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
             try run("INSERT OR IGNORE INTO helicopter_passes SELECT hex,nearest FROM passages WHERE \(recent)")
         }
     }
+    enum Lifetime: Int, CaseIterable {
+        case week, month, quarter, forever
+        var label: String { ["1 week", "1 month", "3 months", "Unlimited"][rawValue] }
+        func cutoff(_ now: Date) -> Date? {
+            guard self != .forever else { return nil }
+            return Calendar(identifier:.gregorian).date(byAdding:self == .week ? .day : .month,
+                value:self == .week ? -7 : self == .month ? -1 : -3, to:now)
+        }
+    }
+    private(set) var lifetime = Lifetime.month
+    private let duration = NSPopUpButton(frame:.zero,pullsDown:false)
+    private let keep = NSButton(checkboxWithTitle:"Keep this track forever",target:nil,action:nil)
+    private var cleanup: DispatchWorkItem?
+
+    private func prepareRetention() throws {
+        try run("CREATE TABLE IF NOT EXISTS kept_tracks(hex TEXT, nearest REAL, PRIMARY KEY(hex,nearest), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE ON DELETE CASCADE)")
+        try run("CREATE TABLE IF NOT EXISTS track_policy(id INTEGER PRIMARY KEY CHECK(id=1), choice INTEGER NOT NULL)")
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db,"SELECT COALESCE((SELECT choice FROM track_policy WHERE id=1),1)",-1,&stmt,nil) == SQLITE_OK else { throw dbError() }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { throw dbError() }
+        lifetime = Lifetime(rawValue:Int(sqlite3_column_int(stmt,0))) ?? .forever
+        duration.selectItem(at:lifetime.rawValue)
+    }
+
+    private func dbError() -> NSError {
+        NSError(domain:"Passages",code:Int(sqlite3_errcode(db)),userInfo:[NSLocalizedDescriptionKey:String(cString:sqlite3_errmsg(db))])
+    }
+
+    func setLifetime(_ value: Lifetime) throws {
+        try run("INSERT OR REPLACE INTO track_policy VALUES (1,\(value.rawValue))")
+        lifetime = value
+        duration.selectItem(at:value.rawValue)
+    }
+
+    func protect(_ passage: Passage, enabled: Bool) throws {
+        let sql = enabled
+            ? "INSERT OR IGNORE INTO kept_tracks SELECT hex,nearest FROM track_points WHERE hex=? AND nearest=? LIMIT 1"
+            : "DELETE FROM kept_tracks WHERE hex=? AND nearest=?"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK else { throw dbError() }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt,1,(passage.hex as NSString).utf8String,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self))
+        sqlite3_bind_double(stmt,2,passage.time.timeIntervalSince1970)
+        guard sqlite3_step(stmt) == SQLITE_DONE else { throw dbError() }
+        guard sqlite3_changes(db)==1 else {
+            throw NSError(domain:"Passages",code:0,userInfo:[NSLocalizedDescriptionKey:"Track no longer available. Select the passage again."])
+        }
+    }
+
+    // Delete complete tracks in short transactions. SQLite reuses the freed pages.
+    func pruneBatch(now: Date) throws -> Int {
+        guard ready, pending.isEmpty, let limit = lifetime.cutoff(now)?.timeIntervalSince1970 else { return 0 }
+        try run("BEGIN IMMEDIATE")
+        do {
+            try run("CREATE TEMP TABLE IF NOT EXISTS expired(hex TEXT, nearest REAL, PRIMARY KEY(hex,nearest))")
+            try run("DELETE FROM expired")
+            try run("""
+                INSERT INTO expired SELECT p.hex,p.nearest FROM passages p
+                WHERE p.last < \(limit)
+                AND NOT EXISTS (SELECT 1 FROM kept_tracks k WHERE k.hex=p.hex AND k.nearest=p.nearest)
+                AND EXISTS (SELECT 1 FROM track_points t WHERE t.hex=p.hex AND t.nearest=p.nearest)
+                AND NOT EXISTS (SELECT 1 FROM replay_ground g WHERE g.hex=p.hex AND g.nearest=p.nearest AND g.stamp>=\(limit))
+                LIMIT 12
+                """)
+            let count = Int(sqlite3_changes(db))
+            if count > 0 {
+                for name in ["replay_ground","track_points"] {
+                    try run("DELETE FROM \(name) WHERE (hex,nearest) IN (SELECT hex,nearest FROM expired)")
+                }
+            }
+            try run("COMMIT")
+            return count
+        } catch {
+            try? run("ROLLBACK")
+            throw error
+        }
+    }
+
+    func scheduleCleanup(after seconds: Double = 60) {
+        cleanup?.cancel()
+        let task = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            var next = 3600.0
+            if !self.ready || !self.pending.isEmpty { next = 60 }
+            else {
+                do {
+                    let count = try self.pruneBatch(now:Date())
+                    if count == 12 { next = 0.25 }
+                    if count > 0 && self.window?.isVisible == true {
+                        self.reload()
+                        if let p = self.selectedPass, !p.hasTrack { self.display(p,samples:[]) }
+                    }
+                } catch {
+                    NSLog("Track cleanup deferred: %@",error.localizedDescription)
+                    next = 60
+                }
+            }
+            self.scheduleCleanup(after:next)
+        }
+        cleanup = task
+        DispatchQueue.main.asyncAfter(deadline:.now()+seconds,execute:task)
+    }
+
+    private var selectedPass: Passage? {
+        rows.indices.contains(table.selectedRow) && !exampleVisible ? rows[table.selectedRow] : nil
+    }
+    private func updateKeep() {
+        keep.isEnabled = selectedPass?.hasTrack == true
+        keep.state = selectedPass?.kept == true ? .on : .off
+    }
+    func tableViewSelectionDidChange(_ notification: Notification) { updateKeep() }
+
+    @objc private func changeLifetime() {
+        guard let value = Lifetime(rawValue:duration.indexOfSelectedItem) else { return }
+        defer { duration.selectItem(at:lifetime.rawValue) }
+        if value.rawValue < lifetime.rawValue {
+            let alert = NSAlert()
+            alert.messageText = "Keep tracks for \(value.label)?"
+            alert.informativeText = "Older tracks will be permanently deleted unless marked ★. Passage details stay in the list. You can mark tracks before shortening the period."
+            alert.addButton(withTitle:"Cancel")
+            alert.addButton(withTitle:"Change period")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+        do { try setLifetime(value); scheduleCleanup(after:5) }
+        catch { NSAlert(error:error).runModal() }
+    }
+
+    @objc private func toggleKeep() {
+        guard let p = selectedPass else { updateKeep(); return }
+        if p.kept, let cutoff = lifetime.cutoff(Date()), p.time < cutoff {
+            let alert = NSAlert()
+            alert.messageText = "Stop keeping this track?"
+            alert.informativeText = "The next cleanup may permanently delete this track. Its passage details will remain."
+            alert.addButton(withTitle:"Cancel")
+            alert.addButton(withTitle:"Remove protection")
+            guard alert.runModal() == .alertSecondButtonReturn else { updateKeep(); return }
+        }
+        do { try protect(p,enabled:!p.kept) }
+        catch { NSAlert(error:error).runModal() }
+        reload()
+    }
+
     private func reload() {
         allRows = savedPassages()
         applySearch()
@@ -192,9 +337,9 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         var result = [Passage]()
         lastRefresh = Date()
         var statement: OpaquePointer?
-        if db != nil, sqlite3_prepare_v2(db,"SELECT p.hex,call,round(meters),nearest,EXISTS(SELECT 1 FROM helicopter_passes h WHERE h.hex=p.hex AND h.nearest=p.nearest),COALESCE(r.registration,'') FROM passages p LEFT JOIN registrations r ON r.hex=p.hex ORDER BY meters,nearest DESC",-1,&statement,nil) == SQLITE_OK {
+        if db != nil, sqlite3_prepare_v2(db,"SELECT p.hex,call,round(meters),nearest,EXISTS(SELECT 1 FROM helicopter_passes h WHERE h.hex=p.hex AND h.nearest=p.nearest),COALESCE(r.registration,''),EXISTS(SELECT 1 FROM kept_tracks k WHERE k.hex=p.hex AND k.nearest=p.nearest),EXISTS(SELECT 1 FROM track_points t WHERE t.hex=p.hex AND t.nearest=p.nearest) FROM passages p LEFT JOIN registrations r ON r.hex=p.hex ORDER BY meters,nearest DESC",-1,&statement,nil) == SQLITE_OK {
             while sqlite3_step(statement) == SQLITE_ROW {
-                result.append(Passage(hex:String(cString:sqlite3_column_text(statement,0)),call:String(cString:sqlite3_column_text(statement,1)),meters:Int(sqlite3_column_int(statement,2)),time:Date(timeIntervalSince1970:sqlite3_column_double(statement,3)),rotorCategory:sqlite3_column_int(statement,4) != 0,knownRegistration:String(cString:sqlite3_column_text(statement,5))))
+                result.append(Passage(hex:String(cString:sqlite3_column_text(statement,0)),call:String(cString:sqlite3_column_text(statement,1)),meters:Int(sqlite3_column_int(statement,2)),time:Date(timeIntervalSince1970:sqlite3_column_double(statement,3)),rotorCategory:sqlite3_column_int(statement,4) != 0,knownRegistration:String(cString:sqlite3_column_text(statement,5)),kept:sqlite3_column_int(statement,6) != 0,hasTrack:sqlite3_column_int(statement,7) != 0))
             }
         }
         sqlite3_finalize(statement)
@@ -220,6 +365,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
             map.removeOverlays(map.overlays)
             caption.stringValue = rows.isEmpty && !query.isEmpty ? "No matching passages." : "Select a pass to view its track."
         }
+        updateKeep()
         let status = allRows.isEmpty ? "waiting for antenna data" : "\(rows.count) of \(allRows.count) · closest first · double-click for flight info"
         window?.title = notice ?? "Passages · " + status
     }
@@ -227,7 +373,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         if window == nil {
             let w = NSWindow(contentRect:NSRect(x:0,y:0,width:720,height:700),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
             w.isReleasedWhenClosed = false
-            for (name,width) in [("Flight",115),("Registration",95),("ICAO",90),("Distance",100),("Date and time",210)] {
+            for (name,width) in [("Flight",137),("Registration",95),("ICAO",90),("Distance",100),("Date and time",210)] {
                 let col = NSTableColumn(identifier:.init(name)); col.title = name; col.width = CGFloat(width); table.addTableColumn(col)
             }
             table.delegate = self; table.dataSource = self
@@ -242,7 +388,15 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
             let header = NSStackView(views:[search,example])
             let viewport = replay.attach(map,archive:true)
             NotificationCenter.default.addObserver(self,selector:#selector(stopReplay),name:NSWindow.willCloseNotification,object:w)
-            let stack = NSStackView(views:[header,scroll,caption,viewport])
+            duration.addItems(withTitles:Lifetime.allCases.map { $0.label })
+            duration.selectItem(at:lifetime.rawValue)
+            duration.target = self; duration.action = #selector(changeLifetime)
+            duration.setAccessibilityLabel("Keep tracks for")
+            duration.toolTip = "Only tracks expire. All passages stay in the list."
+            keep.target = self; keep.action = #selector(toggleKeep)
+            let options = NSStackView(views:[NSTextField(labelWithString:"Keep tracks for"),duration,keep])
+            options.spacing = 12
+            let stack = NSStackView(views:[header,options,scroll,caption,viewport])
             stack.orientation = .vertical
             stack.alignment = .leading
             stack.spacing = 8
@@ -253,7 +407,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
             viewport.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
             viewport.heightAnchor.constraint(greaterThanOrEqualToConstant:200).isActive = true
             map.setRegion(MKCoordinateRegion(center:home,latitudinalMeters:20000,longitudinalMeters:20000),animated:false)
-            w.minSize = NSSize(width:590,height:460)
+            w.minSize = NSSize(width:590,height:520)
             w.center(); window = w
         }
         reload()
@@ -264,7 +418,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     func tableView(_ tableView: NSTableView, objectValueFor column: NSTableColumn?, row: Int) -> Any? {
         let p = rows[row]
         switch column?.identifier.rawValue {
-        case "Flight": return (p.helicopter ? "🚁 " : "") + p.call
+        case "Flight": return (p.kept ? "★ " : "") + (p.helicopter ? "🚁 " : "") + p.call
         case "Registration": return p.registration
         case "ICAO": return p.hex
         case "Distance": return "\(p.meters) m"
@@ -275,6 +429,7 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         guard rows.indices.contains(table.clickedRow) else { return }
         let p = rows[table.clickedRow]
         exampleVisible = false
+        updateKeep()
         display(p, samples:positions(p))
     }
 

@@ -73,6 +73,24 @@ precondition(saved.count == 1 && saved[0].call == "KLM78W")
 let archived = book.positions(saved[0])
 precondition(archived.count == 46 && archived.last!.supplement && archived.last!.coordinate.latitude == 52.301602)
 book.show()
+func descendants(_ v:NSView) -> [NSView] { [v] + v.subviews.flatMap { descendants($0) } }
+let content = book.replay.bar.window!.contentView!
+content.layoutSubtreeIfNeeded()
+let views = descendants(content)
+let duration = views.compactMap { $0 as? NSPopUpButton }.first { $0.itemTitles.contains("Unlimited") }!
+let keep = views.compactMap { $0 as? NSButton }.first { $0.title=="Keep this track forever" }!
+let table = views.compactMap { $0 as? NSTableView }.first!
+precondition(!keep.isEnabled && duration.title=="1 month")
+table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
+precondition(keep.isEnabled && keep.state == .off)
+keep.performClick(nil)
+precondition(keep.state == .on && book.savedPassages()[0].kept)
+duration.selectItem(withTitle:"Unlimited")
+_ = duration.sendAction(duration.action,to:duration.target)
+precondition(PassageBook(folder:folder).lifetime == .forever)
+keep.performClick(nil)
+precondition(keep.state == .off && !book.savedPassages()[0].kept)
+print("PASS: track protection, period menu and persistence")
 book.display(saved[0],samples:archived)
 let h = book.replay
 checkLayout(h)
