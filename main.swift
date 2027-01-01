@@ -290,7 +290,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
             guard time > last.time else { return }
             if time.timeIntervalSince(last.time) >= 600 { recentPoints[key] = [] }
         }
-        recentPoints[key,default:[]].append(ReplayPoint(time:time,coordinate:f.coordinate,ground:f.ground,supplement:f.supplemental))
+        recentPoints[key,default:[]].append(ReplayPoint(time:time,coordinate:f.coordinate,ground:f.ground,supplement:f.supplemental,altitude:f.altitude,speed:f.speed,track:f.track))
     }
     private func refreshReplay() {
         guard !replay.active else { return }
@@ -733,7 +733,7 @@ final class App: NSObject, NSApplicationDelegate, MKMapViewDelegate, NSTableView
         guard receiver == nil, localURL == nil, !fixtureMode, !inFlight, Date() >= nextFetch else { return }
         inFlight = true; nextFetch = Date().addingTimeInterval(180); saveCache(); refresh.isEnabled = false
         status.stringValue = "Loading flights…"
-        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.37.1 (180s interval)",forHTTPHeaderField:"User-Agent")
+        var request = URLRequest(url:endpoint); request.timeoutInterval = 25; request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("PlanesNearHome/1.38 (180s interval)",forHTTPHeaderField:"User-Agent")
         URLSession.shared.dataTask(with:request) { [weak self] data,response,error in
             DispatchQueue.main.async {
                 guard let self = self else { return }; self.inFlight = false

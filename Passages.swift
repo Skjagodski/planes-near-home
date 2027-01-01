@@ -89,6 +89,22 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         try run("INSERT OR IGNORE INTO registrations SELECT '486897','PH-AXL' WHERE EXISTS (SELECT 1 FROM passages WHERE hex='486897')")
         // Keep internet fixes separate from antenna distances and route checks.
         try run("CREATE TABLE IF NOT EXISTS replay_ground (hex TEXT, nearest REAL, stamp REAL, lat REAL, lon REAL, internet INTEGER, PRIMARY KEY(hex,nearest,stamp), FOREIGN KEY(hex,nearest) REFERENCES passages(hex,nearest) ON UPDATE CASCADE ON DELETE CASCADE)")
+        // Nullable additions leave old tracks intact, even across a retry.
+        for table in ["track_points","replay_ground"] {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db,"PRAGMA table_info(\(table))",-1,&stmt,nil) == SQLITE_OK else { throw dbError() }
+            var columns = Set<String>()
+            var rc = sqlite3_step(stmt)
+            while rc == SQLITE_ROW {
+                columns.insert(String(cString:sqlite3_column_text(stmt,1)))
+                rc = sqlite3_step(stmt)
+            }
+            sqlite3_finalize(stmt)
+            guard rc == SQLITE_DONE else { throw dbError() }
+            for column in ["altitude_ft","speed_kt","track_deg"] where !columns.contains(column) {
+                try run("ALTER TABLE \(table) ADD COLUMN \(column) REAL")
+            }
+        }
         try prepareRetention()
         try prepareFavourites()
         ready = true
@@ -163,11 +179,15 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     }
     private func write(_ f: Flight, _ t: Double, _ meters: Double) throws {
         let hex = f.hex.uppercased()
+        let values = [f.altitude,f.speed,f.track].map { value -> String in
+            guard let value, value.isFinite else { return "NULL" }
+            return String(value)
+        }.joined(separator:",")
         if f.supplemental {
             // Only extend a recent antenna pass. Never create an internet-only passage.
             try run("""
                 INSERT OR IGNORE INTO replay_ground
-                SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude),1
+                SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude),1,\(values)
                 FROM passages p WHERE hex='\(hex)' AND last<=\(t)
                 AND (last>\(t-600) OR EXISTS (SELECT 1 FROM replay_ground g
                     WHERE g.hex=p.hex AND g.nearest=p.nearest AND g.stamp>\(t-75) AND g.stamp<=\(t)))
@@ -179,9 +199,9 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
         let recent = "hex='\(hex)' AND last >= \(t-599.999) AND last <= \(t)"
         try run("INSERT INTO passages SELECT '\(hex)','\(call)',\(meters),\(t),\(t) WHERE NOT EXISTS (SELECT 1 FROM passages WHERE \(recent))")
         try run("UPDATE passages SET nearest=CASE WHEN meters>\(meters) THEN \(t) ELSE nearest END, meters=min(meters,\(meters)), last=\(t), call=CASE WHEN '\(call)'='\(hex)' THEN call ELSE '\(call)' END WHERE \(recent)")
-        try run("INSERT OR IGNORE INTO track_points SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude) FROM passages WHERE \(recent)")
+        try run("INSERT OR IGNORE INTO track_points SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude),\(values) FROM passages WHERE \(recent)")
         if f.ground {
-            try run("INSERT OR IGNORE INTO replay_ground SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude),0 FROM passages WHERE \(recent)")
+            try run("INSERT OR IGNORE INTO replay_ground SELECT hex,nearest,\(t),\(f.coordinate.latitude),\(f.coordinate.longitude),0,NULL,NULL,NULL FROM passages WHERE \(recent)")
         }
         if f.isHelicopter {
             try run("INSERT OR IGNORE INTO helicopter_passes SELECT hex,nearest FROM passages WHERE \(recent)")
@@ -578,21 +598,25 @@ final class PassageBook: NSObject, NSSearchFieldDelegate, NSTableViewDataSource,
     func positions(_ p: Passage) -> [ReplayPoint] {
         var stmt: OpaquePointer?
         let sql = """
-            SELECT t.stamp,t.lat,t.lon,g.stamp IS NOT NULL,0 FROM track_points t
+            SELECT t.stamp,t.lat,t.lon,g.stamp IS NOT NULL,0,t.altitude_ft,t.speed_kt,t.track_deg FROM track_points t
             LEFT JOIN replay_ground g ON g.hex=t.hex AND g.nearest=t.nearest AND g.stamp=t.stamp AND g.internet=0
             WHERE t.hex=?1 AND t.nearest=?2
-            UNION ALL SELECT stamp,lat,lon,1,1 FROM replay_ground WHERE hex=?1 AND nearest=?2 AND internet=1
+            UNION ALL SELECT stamp,lat,lon,1,1,altitude_ft,speed_kt,track_deg FROM replay_ground WHERE hex=?1 AND nearest=?2 AND internet=1
             ORDER BY 1
             """
         guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt,1,(p.hex as NSString).utf8String,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self))
         sqlite3_bind_double(stmt,2,p.time.timeIntervalSince1970)
+        func optional(_ column: Int32) -> Double? {
+            sqlite3_column_type(stmt,column) == SQLITE_NULL ? nil : sqlite3_column_double(stmt,column)
+        }
         var samples = [ReplayPoint]()
         while sqlite3_step(stmt) == SQLITE_ROW {
             samples.append(ReplayPoint(time:Date(timeIntervalSince1970:sqlite3_column_double(stmt,0)),
                 coordinate:.init(latitude:sqlite3_column_double(stmt,1),longitude:sqlite3_column_double(stmt,2)),
-                ground:sqlite3_column_int(stmt,3) != 0,supplement:sqlite3_column_int(stmt,4) != 0))
+                ground:sqlite3_column_int(stmt,3) != 0,supplement:sqlite3_column_int(stmt,4) != 0,
+                altitude:optional(5),speed:optional(6),track:optional(7)))
         }
         return samples
     }

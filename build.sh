@@ -16,16 +16,16 @@ cp docs/Planes-Near-Home-1.37.pdf "$APP_BUILD/Contents/Resources/UserGuide.pdf"
 cp docs/Opstartkaart-1.37.pdf "$APP_BUILD/Contents/Resources/Opstartkaart.pdf"
 cp KLM78W.csv "$APP_BUILD/Contents/Resources/KLM78W.csv"
 mkdir -p "$APP_BUILD/Contents/Resources/screenshots"
-cp screenshots/replay-klm78w.png "$APP_BUILD/Contents/Resources/screenshots/"
+cp screenshots/replay-klm78w.png screenshots/replay-138.png "$APP_BUILD/Contents/Resources/screenshots/"
 cp README.md "$APP_BUILD/Contents/Resources/README.md"
 /usr/bin/python3 - "$APP_BUILD" <<'PY'
 import plistlib,sys,pathlib
 root=pathlib.Path(sys.argv[1])
-info={'CFBundleIconFile':'AppIcon','CFBundleExecutable':'PlanesNearHome','CFBundleIdentifier':'io.github.skjagodski.planesnearhome','CFBundleName':'Planes Near Home','CFBundleDisplayName':'Planes Near Home','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.37.1','CFBundleVersion':'56','LSMinimumSystemVersion':'13.0','NSHighResolutionCapable':True,'NSPrincipalClass':'NSApplication'}
+info={'CFBundleIconFile':'AppIcon','CFBundleExecutable':'PlanesNearHome','CFBundleIdentifier':'io.github.skjagodski.planesnearhome','CFBundleName':'Planes Near Home','CFBundleDisplayName':'Planes Near Home','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.38','CFBundleVersion':'57','LSMinimumSystemVersion':'13.0','NSHighResolutionCapable':True,'NSPrincipalClass':'NSApplication'}
 (root/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
 PY
 codesign --force --deep --sign - "$APP_BUILD"
 codesign --verify --deep --strict "$APP_BUILD"
 ditto --norsrc "$APP_BUILD" "build/Planes Near Home.app"
-ditto -c -k --keepParent --norsrc "$APP_BUILD" "build/Planes-Near-Home-1.37.1.zip"
+ditto -c -k --keepParent --norsrc "$APP_BUILD" "build/Planes-Near-Home-1.38.zip"
 echo "$PWD/build/Planes Near Home.app"

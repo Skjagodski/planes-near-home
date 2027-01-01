@@ -4,11 +4,21 @@ See which aircraft are passing nearby on a Mac. Select a plane to see its direct
 
 ## New Year over Amsterdam · ZXP24
 
-[**Replay the helicopter flight**](https://kostverlorenvaart.nl/planes-near-home/zxp24.html#en) · [Nederlandse kaart](https://kostverlorenvaart.nl/planes-near-home/zxp24.html) · [Download the offline replay](https://github.com/Skjagodski/planes-near-home/releases/download/v1.37.1/ZXP24-Amsterdam.html) · [HTML source](docs/ZXP24-Amsterdam.html)
+[**Replay the helicopter flight**](https://kostverlorenvaart.nl/planes-near-home/zxp24.html#en) · [Nederlandse kaart](https://kostverlorenvaart.nl/planes-near-home/zxp24.html) · [Download the offline replay](https://github.com/Skjagodski/planes-near-home/releases/download/v1.38/ZXP24-Amsterdam.html) · [HTML source](docs/ZXP24-Amsterdam.html)
 
 The SDRplay recorded 2,800 positions from Dutch police helicopter PH-PXX (AgustaWestland AW139) between 23:45:56 on 31 December 2026 and 00:12:35 on 1 January 2027, Amsterdam time. The slider opens at midnight. Press **|◀** and **Play** to watch the whole recording, or choose **Follow** for a closer view. Five gaps longer than five seconds are left open. The bilingual HTML file includes the track and [OpenStreetMap](https://www.openstreetmap.org/copyright) map data, so it also works offline.
 
-**New in 1.37 · [Favourite aircraft](#favourite-aircraft-in-137)**
+**New in 1.38 · How high was the helicopter?**
+
+Select an aircraft on the map or open a recorded flight in **Passages…**. Drag the slider or press **Play**. The second line shows the reported **altitude** in metres, **ground speed** in km/h and **track** in degrees at the selected time. Use **Pause** to inspect a point and **Live** to return to the current map.
+
+![Replay bar with sample values of 305 m, 185 km/h and 118 degrees](screenshots/replay-138.png)
+
+*Illustration with test values. The original KLM78W example predates 1.38.*
+
+The app saves these readings with each new position when available. **Ground** replaces altitude while taxiing. A dash means no reading was recorded. Older tracks still play, but their missing measurements cannot be recovered.
+
+**1.37 · [Favourite aircraft](#favourite-aircraft-in-137)**
 
 To keep every recorded flight of the Dutch government aircraft, open **Passages… → Favourites…**, enter `PH-GOV 485920` on its own line and click **Save**. The [ICAO address 485920](https://www.planespotters.net/hex/485920) identifies the aircraft even if its callsign changes or is missing. A star marks each protected track, including earlier tracks still in the archive.
 
@@ -38,7 +48,7 @@ When I clicked the blue row for **KLM808** in **Nearest aircraft** a second time
 
 Since **1.27.1**, clicking the blue row again clears the selection. You can also click the yellow plane or helicopter again, click an empty spot on the map or press **Esc** in the main window. The yellow highlight, dashed line, pink dot and flight details disappear and stay off as new positions arrive. Reception and recording continue. To switch directly to another aircraft, just click it.
 
-**[Latest Mac release on GitHub · 1.37.1](https://github.com/Skjagodski/planes-near-home/releases/latest)** · English · macOS 13 Ventura or later · Apple silicon and Intel
+**[Latest Mac release on GitHub · 1.38](https://github.com/Skjagodski/planes-near-home/releases/latest)** · English · macOS 13 Ventura or later · Apple silicon and Intel
 
 **[Download the English user guide (PDF, 14 pages)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Planes-Near-Home-1.37.pdf)** · **[Download de Nederlandse opstartkaart (PDF, 14 pagina’s)](https://raw.githubusercontent.com/Skjagodski/planes-near-home/main/docs/Opstartkaart-1.37.pdf)**
 
@@ -52,7 +62,7 @@ Set up the SDRplay and iCOM, follow flights and troubleshoot reception.
 
 ## Getting started
 
-Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.37.1 includes both 14-page guides for 1.37 in EB Garamond. Page 13 shows how to keep the New Year’s flight of ZXP24. Page 14 shows how to keep every recorded flight of PH-GOV using **Favourites…**. Pages 10 and 12 explain how the app uses adsb.fi first and keeps adsb.lol in reserve. Page 12 includes the live test at Schiphol on 1 January 2027, explains the countdown and links to the interactive ZXP24 replay over Amsterdam. Page 10 describes the browser demonstration. Page 11 shows how to replay KLM78W in the app. The playback bar now has its own space below the map so both zoom buttons stay visible. Page 3 uses KLM808 to show how to clear a selection on the map or in the list. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service. Page 7 shows how to search by registration and find all seven recorded passages of PH-AXL.
+Open **Help** and choose **English User Guide (PDF)…** or **Nederlandse opstartkaart (PDF)…**. Version 1.38 includes both 14-page guides for 1.37 in EB Garamond. Page 13 shows how to keep the New Year’s flight of ZXP24. Page 14 shows how to keep every recorded flight of PH-GOV using **Favourites…**. Pages 10 and 12 explain how the app uses adsb.fi first and keeps adsb.lol in reserve. Page 12 includes the live test at Schiphol on 1 January 2027, explains the countdown and links to the interactive ZXP24 replay over Amsterdam. Page 10 describes the browser demonstration. Page 11 shows how to replay KLM78W in the app. The playback bar now has its own space below the map so both zoom buttons stay visible. Page 3 uses KLM808 to show how to clear a selection on the map or in the list. Page 4 explains how to find PH-HLP and what to do if **Passages…** shows **Retrying save**. Page 5 explains the compass in **Flight info…** and why the difference for AFR23QF changed from 117° to 122°. Page 6 uses KLM1214 to show how the app finds missing aircraft details and routes, and which information it shares with each service. Page 7 shows how to search by registration and find all seven recorded passages of PH-AXL.
 
 1. Under **Assets** on the release page, download the **Planes-Near-Home** ZIP. Unzip the download, drag **Planes Near Home** to Applications and open it.
 2. This build has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, check that you trust the download, then use **System Settings → Privacy & Security → Open Anyway**. [Apple’s instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
@@ -79,7 +89,7 @@ The SDRplay decoder recognises ADS-B rotorcraft category A7. Internet data can a
 
 ## From approach to parking at Schiphol
 
-**[Replay KLM78W on the interactive Schiphol map](https://kostverlorenvaart.nl/planes-near-home/schiphol-1.32.html)** · [Download the offline map (HTML)](https://github.com/Skjagodski/planes-near-home/releases/download/v1.37.1/Schiphol-1.32.html)
+**[Replay KLM78W on the interactive Schiphol map](https://kostverlorenvaart.nl/planes-near-home/schiphol-1.32.html)** · [Download the offline map (HTML)](https://github.com/Skjagodski/planes-near-home/releases/download/v1.38/Schiphol-1.32.html)
 
 On 31 December 2026 my SDRplay last heard **KLM78W** (PH-NXX, ICAO 486953) at 11:44:00 CET, at 1,675 ft. At 11:46:16 the same aircraft appeared on the ground in the adsb.lol feed. Its 39 ground positions traced about 7.5 km of taxiing. At 11:56:02 it reported zero knots near [stand A64](https://www.openstreetmap.org/way/1344170292). The map leaves the two-minute gap in reception open.
 

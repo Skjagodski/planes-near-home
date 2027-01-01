@@ -6,6 +6,25 @@ struct ReplayPoint {
     let coordinate: CLLocationCoordinate2D
     let ground: Bool
     var supplement = false
+    // Same units as Flight and the archive: feet, knots, degrees.
+    var altitude: Double? = nil
+    var speed: Double? = nil
+    var track: Double? = nil
+
+    var readout: String {
+        func display(_ value: Double?, scale: Double, unit: String) -> String {
+            guard let value, value.isFinite else { return "—" }
+            return String(format:"%.0f", value * scale) + unit
+        }
+        let height = ground ? "Ground" : "Altitude " + display(altitude, scale:0.3048, unit:" m")
+        let velocity = display(speed, scale:1.852, unit:" km/h")
+        let direction: String
+        if let track, track.isFinite {
+            let degrees = Int(track.truncatingRemainder(dividingBy:360).rounded())
+            direction = String(format:"%03d°", (degrees + 360) % 360)
+        } else { direction = "—" }
+        return "\(height)     ·     Speed \(velocity)     ·     Track \(direction)"
+    }
 
     func connects(to previous: ReplayPoint) -> Bool {
         supplement == previous.supplement && time.timeIntervalSince(previous.time) <= 45
@@ -44,6 +63,7 @@ final class Replay: NSObject, MKMapViewDelegate {
     let play = NSButton(title:"Play",target:nil,action:nil)
     let live = NSButton(title:"Live",target:nil,action:nil)
     let label = NSTextField(labelWithString:"")
+    let measurements = NSTextField(labelWithString:"")
     private let host = NSView()
     private var aboveBar: NSLayoutConstraint?
     private var screen: MKMapView?
@@ -64,7 +84,13 @@ final class Replay: NSObject, MKMapViewDelegate {
     func attach(_ map: MKMapView, archive: Bool = false) -> NSView {
         self.archive = archive
         clock.dateFormat = "HH:mm:ss"
-        bar.spacing = 8
+        bar.orientation = .vertical
+        bar.alignment = .centerX
+        bar.spacing = 4
+        measurements.font = .monospacedDigitSystemFont(ofSize:13,weight:.medium)
+        measurements.textColor = .systemTeal
+        measurements.toolTip = "Recorded altitude, ground speed and track. A dash means no value was recorded."
+        measurements.setAccessibilityLabel("Recorded flight data")
         bar.edgeInsets = NSEdgeInsets(top:8,left:10,bottom:8,right:10)
         label.font = .monospacedDigitSystemFont(ofSize:12,weight:.medium)
         label.lineBreakMode = .byTruncatingTail
@@ -76,7 +102,11 @@ final class Replay: NSObject, MKMapViewDelegate {
         play.target = self; play.action = #selector(toggle)
         live.target = self; live.action = #selector(back)
         live.toolTip = "Return to the live map"
-        for v in [play,slider,label,live] as [NSView] { bar.addArrangedSubview(v) }
+        let controls = NSStackView(views:[play,slider,label,live])
+        controls.spacing = 8
+        bar.addArrangedSubview(controls)
+        bar.addArrangedSubview(measurements)
+        controls.widthAnchor.constraint(equalTo:bar.widthAnchor,constant:-20).isActive = true
         bar.isHidden = true
         host.addSubview(map); host.addSubview(bar)
         map.translatesAutoresizingMaskIntoConstraints = false
@@ -109,6 +139,8 @@ final class Replay: NSObject, MKMapViewDelegate {
         slider.isEnabled = play.isEnabled
         aboveBar?.isActive = true
         bar.isHidden = false
+        measurements.stringValue = points.last?.readout ?? ""
+        measurements.isHidden = points.isEmpty
         let count = points.count < 2 ? (archive ? "No track" : "Waiting for track") : "\(points.count) positions"
         label.stringValue = "\(call) · \(archive ? "Saved" : "Live") · \(count)"
     }
@@ -147,6 +179,7 @@ final class Replay: NSObject, MKMapViewDelegate {
         guard points.indices.contains(i) else { return }
         slider.doubleValue = Double(i)
         let point = points[i]
+        measurements.stringValue = point.readout
         defer { onFrame?() }
         let previous = i > 0 ? points[i-1] : point
         let gap = i > 0 && !point.connects(to:previous)
@@ -156,7 +189,7 @@ final class Replay: NSObject, MKMapViewDelegate {
         let b = MKMapPoint(points[j].coordinate)
         let angle = a.distance(to:b) > 0.1 ? atan2(b.x-a.x,a.y-b.y)*180 / .pi : marker?.flight.track
         let flight = Flight(hex:"",call:call,registration:"",type:"",coordinate:point.coordinate,
-                            altitude:nil,speed:nil,track:angle,climb:nil,ground:point.ground,seen:0,rotorCategory:rotor)
+                            altitude:point.altitude,speed:point.speed,track:point.track ?? angle,climb:nil,ground:point.ground,seen:0,rotorCategory:rotor)
         if let screen, let marker {
             marker.update(flight)
             screen.view(for:marker)?.needsDisplay = true
