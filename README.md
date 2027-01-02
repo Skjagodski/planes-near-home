@@ -1,5 +1,9 @@
 # Planes Near Home
 
+<a href="screenshots/desk-setup.jpg"><img src="screenshots/desk-setup.jpg" width="800" alt="Planes Near Home on the large monitor, with SDR-Receiver on the laptop in front and the iCOM IC-R8600 on the right"></a>
+
+*Planes Near Home now has a screen of its own. I can follow the aircraft on the map while I listen to Schiphol on the iCOM IC-R8600.*
+
 See which aircraft are passing nearby on a Mac. Select a plane to see its direction and distance from home, altitude, speed and the age of its last reported position. The internet feed works without a radio.
 
 ## New Year over Amsterdam · ZXP24
